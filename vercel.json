@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["fra1"],
+  "functions": {
+    "src/app/api/tick/route.ts": {
+      "maxDuration": 300,
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "promemoria": {
+      "schedule": "*/15 * * * *",
+      "function": "api/tick"
+    }
+  }
+}

@@ -1,0 +1,159 @@
+import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ActionButton } from "@/components/action-button";
+import { Preparer } from "@/components/preparer";
+import { SkipAnswer } from "@/components/skip-answer";
+import { StartButton } from "@/components/start-button";
+import { ButtonLink, DaysLeft, Page } from "@/components/ui";
+import { endPause } from "@/app/actions";
+import { aiConnection, db, dayLog, pause } from "@/db";
+import { dueCardCount, nextTask, startedToday, tasksForToday, upcomingExams, type TodayTask } from "@/lib/study";
+import { addDays, daysBetween, formatDay, formatMinutes, parseTime } from "@/lib/time";
+import { requireMember } from "@/lib/user";
+
+export const metadata: Metadata = { title: "Oggi" };
+
+const label = (t: TodayTask) => `${t.kind === "ripasso" ? "Ripassa: " : ""}${t.title}${t.parts > 1 ? ` (parte ${t.part} di ${t.parts})` : ""}`;
+
+function detail(t: TodayTask) {
+  const base = `${t.examName}, ${formatMinutes(t.minutes)}`;
+  if (t.status === "fatto") return "Verificato";
+  if (t.status === "sospeso") return `${t.examName}. Verifica in sospeso: la tua AI non ha risposto`;
+  return t.carried ? `${base}. Recupero, rimandato ${t.carried === 1 ? "una volta" : `${t.carried} volte`}` : base;
+}
+
+export default async function Today() {
+  const { user, profile, today, minutes } = await requireMember();
+  const [exams, tasks, cards, [connection], [skip], [paused], started] = await Promise.all([
+    upcomingExams(user.id, today),
+    tasksForToday(user.id, today),
+    dueCardCount(user.id),
+    db.select({ provider: aiConnection.provider }).from(aiConnection).where(eq(aiConnection.userId, user.id)),
+    db
+      .select()
+      .from(dayLog)
+      .where(and(eq(dayLog.userId, user.id), eq(dayLog.outcome, "saltato"), isNull(dayLog.reason)))
+      .orderBy(asc(dayLog.day))
+      .limit(1),
+    db.select().from(pause).where(and(eq(pause.userId, user.id), lte(pause.from, today), gte(pause.to, today))),
+    startedToday(user.id, today, profile.timeZone),
+  ]);
+
+  if (skip && !paused) {
+    const yesterday = skip.day === addDays(today, -1);
+    return (
+      <Page field="debito" className="flex min-h-full flex-col justify-end">
+        <SkipAnswer day={skip.day} title={yesterday ? "Ieri hai saltato" : `Hai mollato ${formatDay(skip.day, { weekday: "long", day: "numeric", month: "long" })}`} />
+      </Page>
+    );
+  }
+
+  const exam = exams[0];
+  if (!exam)
+    return (
+      <Page>
+        <h1 className="title mb-4">Nessun esame, nessun piano</h1>
+        <p className="mb-8 max-w-[42ch] text-soft">Dimmi cosa devi dare e quando. Al resto penso io, tranne che a studiare.</p>
+        <ButtonLink href="/esami/nuovo">Aggiungi un esame</ButtonLink>
+      </Page>
+    );
+
+  const [main, ...rest] = tasks;
+  const open = tasks.filter((t) => t.status !== "fatto");
+  const late = !paused && !started && open.length > 0 && minutes > parseTime(profile.mainTime);
+  const days = daysBetween(today, exam.date);
+  const next = tasks.length ? null : await nextTask(user.id, today);
+
+  return (
+    <Page field={late ? "debito" : undefined}>
+      <h1>
+        <span className="sr-only">{days} </span>
+        {days > 0 ? <DaysLeft days={days} /> : <span className="title block">Oggi</span>}
+        <span className="heading mt-4 block">
+          {days > 1 ? "giorni a" : days === 1 ? "giorno a" : "c'è"} {exam.name}
+        </span>
+      </h1>
+      <p className="mt-1 text-soft">
+        {profile.streak ? `Serie di ${profile.streak} ${profile.streak === 1 ? "giorno" : "giorni"}.` : "Serie a zero."}
+        {profile.best > 0 && ` Record ${profile.best}.`}
+      </p>
+
+      {paused && (
+        <section className="mt-8 border-l-4 border-done pl-4">
+          <h2 className="heading">In pausa fino a {formatDay(paused.to)}</h2>
+          <p className="my-3 text-soft">Gli impegni si spostano da soli e la serie resta dov&apos;è.</p>
+          <ActionButton action={endPause} kind="secondary">
+            Riprendi oggi
+          </ActionButton>
+        </section>
+      )}
+
+      {!connection && (
+        <section className="mt-8 border-l-4 border-alarm pl-4">
+          <p className="mb-3 font-semibold">Senza una AI collegata non posso preparare né correggere niente.</p>
+          <ButtonLink href="/collega" kind="secondary">
+            Collega la tua AI
+          </ButtonLink>
+        </section>
+      )}
+
+      {main ? (
+        <section className="mt-10">
+          <p className="font-semibold">
+            {main.status === "fatto" ? "La principale è chiusa" : late ? `Dovevi iniziare alle ${profile.mainTime}` : `Sessione principale, alle ${profile.mainTime}`}
+          </p>
+          <h2 className={`title mt-2 ${main.status === "fatto" ? "text-done" : ""}`}>{label(main)}</h2>
+          <p className="mt-3 mb-5 text-soft">{detail(main)}</p>
+          {main.status !== "fatto" && <StartButton taskId={main.id} label={main.status === "sospeso" ? "Riprova la verifica" : "Inizia"} />}
+          <Link href={`/argomento/${main.topicId}`} className="mt-3 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
+            Apri il materiale
+          </Link>
+        </section>
+      ) : (
+        <section className="mt-10">
+          <h2 className="heading">Oggi niente in programma</h2>
+          <p className="mt-2 text-soft">
+            {next ? `Si riprende ${formatDay(next.day)} con ${next.title}.` : "Il piano è vuoto. Carica i materiali dell'esame."}
+          </p>
+          {!next && (
+            <ButtonLink href={`/esami/${exam.id}`} className="mt-5">
+              Vai a {exam.name}
+            </ButtonLink>
+          )}
+        </section>
+      )}
+
+      {rest.length > 0 && (
+        <section className="mt-12">
+          <h2 className="heading mb-2">Da chiudere entro stasera</h2>
+          <ul>
+            {rest.map((t) => (
+              <li key={t.id} className="flex items-center justify-between gap-4 border-t-2 border-line py-4">
+                <Link href={`/argomento/${t.topicId}`} className="min-w-0">
+                  <span className={`block text-lg leading-snug font-semibold ${t.status === "fatto" ? "text-done" : ""}`}>{label(t)}</span>
+                  <span className="text-base text-soft">{detail(t)}</span>
+                </Link>
+                {t.status !== "fatto" && <StartButton taskId={t.id} kind="secondary" label={t.status === "sospeso" ? "Riprova" : "Inizia"} describe={t.title} />}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {cards > 0 && (
+        <section className="mt-10">
+          <ButtonLink href="/ripasso" kind="secondary" className="w-full">
+            {cards === 1 ? "Una carta da ripassare" : `${cards} carte da ripassare`}
+          </ButtonLink>
+        </section>
+      )}
+
+      {connection && (
+        <div className="mt-8">
+          <Preparer topics={[...new Map(open.filter((t) => !t.prepared).map((t) => [t.topicId, { id: t.topicId, title: t.title }])).values()].slice(0, 3)} />
+        </div>
+      )}
+    </Page>
+  );
+}

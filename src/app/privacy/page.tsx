@@ -1,0 +1,42 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Page } from "@/components/ui";
+
+export const metadata: Metadata = { title: "I tuoi dati" };
+
+export default function Privacy() {
+  return (
+    <Page>
+      <h1 className="title mb-8">I tuoi dati</h1>
+      <div className="reading max-w-[64ch]">
+        <h2>Cosa salviamo</h2>
+        <ul>
+          <li>Nome, email e orari di studio</li>
+          <li>Esami, testo estratto dai materiali, piano e materiale preparato dall&apos;AI</li>
+          <li>Tempi delle sessioni, risposte alle verifiche e giorni saltati</li>
+          <li>La chiave della tua AI, cifrata</li>
+          <li>L&apos;indirizzo del dispositivo per le notifiche, se le attivi</li>
+        </ul>
+        <h2>Cosa non salviamo</h2>
+        <ul>
+          <li>I file PDF: il testo viene letto nel tuo browser e il file resta da te</li>
+          <li>Le foto: passano dalla tua AI e poi spariscono</li>
+          <li>Le conversazioni con la spiegazione</li>
+        </ul>
+        <h2>Chi altro li vede</h2>
+        <p>
+          Materiali, risposte e foto vanno al servizio AI che colleghi tu, con le sue regole. Alcuni modelli gratuiti possono usare quello che ricevono per addestrarsi: non caricare dati riservati o di altre persone. Il sito e il database
+          girano su Vercel e Neon, le email partono da Resend.
+        </p>
+        <p>Niente pubblicità, niente vendita di dati, niente statistiche di terzi.</p>
+        <h2>Come cancelli tutto</h2>
+        <p>Da Impostazioni, Elimina il mio account. La cancellazione è immediata.</p>
+      </div>
+      <p className="mt-10">
+        <Link href="/" className="font-semibold underline underline-offset-4">
+          Torna a Lock In
+        </Link>
+      </p>
+    </Page>
+  );
+}

@@ -1,0 +1,31 @@
+import type { Question } from "@/db/schema";
+import { Reading } from "./reading";
+import { Tabs } from "./tabs";
+import { Tutor } from "./tutor";
+
+export function TopicTabs({ topicId, summary, outline, cards, questions }: { topicId: string; summary: string; outline: string; cards: { id: string; front: string; back: string }[]; questions?: Question[] | null }) {
+  const flips = (items: { key: string; front: string; back: string }[]) => (
+    <ul>
+      {items.map((c) => (
+        <li key={c.key} className="border-t-2 border-line first:border-t-0">
+          <details className="py-3">
+            <summary className="min-h-11 text-lg leading-snug font-semibold">{c.front}</summary>
+            <p className="mt-2">{c.back}</p>
+          </details>
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <Tabs
+      label="Materiale"
+      items={[
+        { name: "Riassunto", content: <Reading text={summary} /> },
+        { name: "Schema", content: <Reading text={outline} /> },
+        { name: "Carte", content: flips(cards.map((c) => ({ key: c.id, front: c.front, back: c.back }))) },
+        ...(questions ? [{ name: "Quiz", content: flips(questions.map((q) => ({ key: q.question, front: q.question, back: q.answer }))) }] : []),
+        { name: "Spiegami", content: <Tutor topicId={topicId} /> },
+      ]}
+    />
+  );
+}

@@ -1,0 +1,9 @@
+export const PROVIDERS = {
+  openrouter: { name: "OpenRouter", model: "openrouter/free", keyUrl: "https://openrouter.ai/settings/keys" },
+  openai: { name: "ChatGPT (OpenAI)", model: "gpt-5.4-mini", keyUrl: "https://platform.openai.com/api-keys" },
+  anthropic: { name: "Claude (Anthropic)", model: "claude-sonnet-5-6", keyUrl: "https://platform.claude.com/settings/keys" },
+  google: { name: "Gemini (Google)", model: "gemini-flash-latest", keyUrl: "https://aistudio.google.com/apikey" },
+} as const;
+
+export type Provider = keyof typeof PROVIDERS;
+export const isProvider = (v: string): v is Provider => Object.hasOwn(PROVIDERS, v);

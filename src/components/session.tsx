@@ -1,0 +1,153 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { endTimer, toggleTimer } from "@/app/actions";
+import { postJson, shrinkPhoto } from "@/lib/client";
+import { Button, Notice } from "./ui";
+
+const clock = (s: number) => {
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(h ? 2 : 1, "0");
+  return `${h ? `${h}:` : ""}${mm}:${String(s % 60).padStart(2, "0")}`;
+};
+
+export function Timer({ sessionId, seconds, running, required, ready }: { sessionId: string; seconds: number; running: boolean; required: number; ready: boolean }) {
+  const [now, setNow] = useState(seconds);
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition();
+
+  // Il conto vero lo tiene il server: qui si mostra soltanto, ripartendo ogni volta dal suo valore.
+  useEffect(() => {
+    setNow(seconds);
+    if (!running) return;
+    const origin = Date.now();
+    const id = setInterval(() => setNow(seconds + Math.floor((Date.now() - origin) / 1000)), 500);
+    return () => clearInterval(id);
+  }, [seconds, running]);
+
+  // Lo schermo resta acceso mentre studi, se il dispositivo lo permette.
+  useEffect(() => {
+    if (!running || !("wakeLock" in navigator)) return;
+    let lock: WakeLockSentinel | undefined;
+    const request = () => {
+      if (document.visibilityState === "visible") navigator.wakeLock.request("screen").then((l) => (lock = l), () => {});
+    };
+    request();
+    document.addEventListener("visibilitychange", request);
+    return () => {
+      document.removeEventListener("visibilitychange", request);
+      void lock?.release();
+    };
+  }, [running]);
+
+  const missing = Math.max(0, required - now);
+  const run = (action: () => Promise<{ error?: string }>) => start(async () => setError((await action()).error ?? ""));
+
+  return (
+    <section>
+      <p role="timer" aria-label="Tempo di studio" className={`text-[clamp(5.5rem,30vw,11rem)] leading-none font-black tracking-tight tabular-nums [font-stretch:62%] ${running ? "" : "text-soft"}`}>
+        {clock(now)}
+      </p>
+      <p className="mt-2 mb-6 text-lg">
+        {!running
+          ? "Fermo. Il tempo non conta finché non riprendi."
+          : missing
+            ? `Ancora ${missing >= 60 ? `${Math.ceil(missing / 60)} min` : `${missing} secondi`} prima della verifica. Niente altre app.`
+            : "Il minimo è fatto. Continua finché serve, poi verifica."}
+      </p>
+      <div className="space-y-3">
+        <Button disabled={missing > 0 || !ready || pending} onClick={() => run(() => endTimer(sessionId))}>
+          Ho finito, interrogami
+        </Button>
+        <Button kind="secondary" disabled={pending} onClick={() => run(() => toggleTimer(sessionId, !running))}>
+          {running ? "Metti in pausa" : "Riprendi"}
+        </Button>
+        <Notice>{error}</Notice>
+      </div>
+    </section>
+  );
+}
+
+export function Exam({ sessionId, questions }: { sessionId: string; questions: string[] }) {
+  const router = useRouter();
+  const [answers, setAnswers] = useState(questions.map(() => ""));
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const draft = `lockin:${sessionId}`;
+
+  // Le risposte restano anche se l'app si chiude o l'AI non risponde.
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(draft) ?? "null");
+      if (Array.isArray(saved) && saved.length === questions.length) setAnswers(saved.map(String));
+    } catch {}
+  }, [draft, questions.length]);
+
+  useEffect(() => () => void (photo && URL.revokeObjectURL(photo.url)), [photo]);
+
+  function write(i: number, value: string) {
+    const next = answers.map((a, n) => (n === i ? value : a));
+    setAnswers(next);
+    try {
+      localStorage.setItem(draft, JSON.stringify(next));
+    } catch {}
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!photo) return setError("Manca la foto degli appunti.");
+    setBusy(true);
+    setError("");
+    try {
+      const r = await postJson("/api/ai/verifica", { sessionId, answers, photo: await shrinkPhoto(photo.file) });
+      if (r.error) throw new Error(r.error);
+      localStorage.removeItem(draft);
+      router.refresh();
+    } catch (e) {
+      setError(`${(e as Error).message} Le risposte sono salvate.`);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-8">
+      <div>
+        <h1 className="title mb-3">Dimostralo</h1>
+        <p className="max-w-[46ch] text-soft">Rispondi senza guardare gli appunti. Con due risposte giuste su tre è chiusa, altrimenti si ripassa.</p>
+      </div>
+      {questions.map((q, i) => (
+        <label key={q} className="block">
+          <span className="heading mb-3 block">{q}</span>
+          <textarea className="field" rows={4} required maxLength={3000} value={answers[i]} onChange={(e) => write(i, e.target.value)} />
+        </label>
+      ))}
+      <div>
+        <h2 className="heading mb-1">La foto degli appunti</h2>
+        <p className="mb-3 text-soft">Quello che hai scritto oggi. La tua AI la guarda, noi non la teniamo.</p>
+        <input
+          ref={input}
+          type="file"
+          accept="image/*"
+          className="sr-only"
+          aria-label="Foto degli appunti"
+          tabIndex={-1}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) setPhoto({ file, url: URL.createObjectURL(file) });
+          }}
+        />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {photo && <img src={photo.url} alt="La foto scelta" className="mb-3 max-h-64 w-auto" />}
+        <Button kind="secondary" onClick={() => input.current?.click()}>
+          {photo ? "Cambia foto" : "Scatta o scegli una foto"}
+        </Button>
+      </div>
+      <Notice>{error}</Notice>
+      <Button type="submit" busy={busy && "La tua AI sta correggendo"}>
+        Consegna
+      </Button>
+    </form>
+  );
+}

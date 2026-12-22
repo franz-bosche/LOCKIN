@@ -1,0 +1,236 @@
+import { readFile, rm } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+import { Pool } from "pg";
+import { TEST_DATABASE_URL } from "../tests/db/env";
+
+const pool = new Pool({ connectionString: TEST_DATABASE_URL });
+const sql = (text: string, values: unknown[] = []) => pool.query(text, values);
+const SHOTS = process.env.SHOTS;
+const shot = async (page: Page, name: string) => {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+};
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+test.afterAll(() => pool.end());
+
+async function login(page: Page, email: string) {
+  const file = `.dev/mail-test/${encodeURIComponent(email)}.json`;
+  await rm(file, { force: true });
+  await sql("delete from rate_limit"); // i test arrivano tutti dallo stesso indirizzo
+  await page.goto("/");
+  await page.getByLabel("La tua email").fill(email);
+  await page.getByRole("button", { name: "Mandami il link" }).click();
+  await expect(page.getByRole("heading", { name: "Controlla la posta" })).toBeVisible();
+  await page.goto(JSON.parse(await readFile(file, "utf8")).action.url);
+}
+
+async function pdf(page: Page) {
+  const maker = await page.context().newPage();
+  const body = ["Algoritmi", "Ordinamento", "Liste", "Alberi", "Grafi"]
+    .map((t) => `<section style="break-after:page"><h1>${t}</h1><p>${"Un algoritmo è una sequenza finita di passi. ".repeat(20)}</p></section>`)
+    .join("");
+  await maker.setContent(body);
+  const buffer = await maker.pdf();
+  await maker.close();
+  return { name: "dispensa.pdf", mimeType: "application/pdf", buffer };
+}
+
+/** Dall'accesso al piano pronto. Il PDF è vero e viene letto nel browser. */
+async function withPlan(page: Page, email: string, key = "sk-buona-1234") {
+  await login(page, email);
+  await expect(page).toHaveURL(/benvenuto/);
+  await shot(page, "02-orari");
+  // Orario a fine giornata: così il test non dipende dall'ora in cui gira.
+  await page.getByLabel(/A che ora inizi/).fill("23:59");
+  await page.getByRole("slider").last().fill("120");
+  await page.getByLabel("Ho almeno 18 anni").check();
+  await page.getByRole("button", { name: "Continua" }).click();
+
+  await expect(page.getByRole("heading", { name: "Collega la tua AI" })).toBeVisible();
+  await shot(page, "03-collega");
+  await page.getByText("Ho già una chiave API").click();
+  await page.getByLabel("Chiave", { exact: true }).fill(key);
+  await page.getByRole("button", { name: "Collega questa chiave" }).click();
+  await page.getByRole("link", { name: "Aggiungi il primo esame" }).click();
+
+  await page.getByLabel("Che esame è?").fill("Algoritmi e strutture dati");
+  await page.getByLabel(/Quando lo dai/).fill(new Date(Date.now() + 18 * 86_400_000).toISOString().slice(0, 10));
+  await page.getByRole("button", { name: "Aggiungi e carica" }).click();
+  await page.getByLabel("Materiali", { exact: true }).setInputFiles(await pdf(page));
+  await expect(page.getByText("5 pagine")).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Crea il piano" }).click();
+  await expect(page.getByRole("heading", { name: "Il piano" })).toBeVisible();
+  await expect(page.getByText("Grafi e visite")).toBeVisible();
+}
+
+const skipTimer = (email: string) =>
+  sql("update study_session set running_since = now() - interval '1 hour' where status = 'attiva' and user_id = (select id from \"user\" where email = $1)", [email]);
+
+async function answer(page: Page, text: string) {
+  await expect(page.getByRole("heading", { name: "Dimostralo" })).toBeVisible();
+  for (const box of await page.getByRole("textbox").all()) await box.fill(text);
+  await page.getByLabel("Foto degli appunti", { exact: true }).setInputFiles({ name: "appunti.png", mimeType: "image/png", buffer: PNG });
+  await page.getByRole("button", { name: "Consegna" }).click();
+}
+
+test("dall'iscrizione alla verifica superata", async ({ page }) => {
+  await page.goto("/");
+  await shot(page, "01-ingresso");
+  await withPlan(page, "uno@example.com");
+  await shot(page, "04-esame");
+
+  await page.getByRole("link", { name: "Oggi", exact: true }).click();
+  await expect(page.getByText("Sessione principale, alle 23:59")).toBeVisible();
+  await shot(page, "05-oggi");
+
+  await page.getByRole("button", { name: "Inizia", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Riassunto" })).toBeVisible();
+  const finish = page.getByRole("button", { name: "Ho finito, interrogami" });
+  await expect(finish).toBeDisabled();
+  await expect(page.getByRole("tab", { name: "Quiz" })).toHaveCount(0);
+  await shot(page, "06-sessione");
+
+  await page.getByRole("tab", { name: "Spiegami" }).click();
+  await page.getByLabel("Cosa non ti è chiaro?").fill("Cos'è un algoritmo?");
+  await page.getByRole("button", { name: "Chiedi" }).click();
+  await expect(page.getByText("prima o poi finisce.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Metti in pausa" }).click();
+  await expect(page.getByText("Fermo.")).toBeVisible();
+  await page.getByRole("button", { name: "Riprendi" }).click();
+  await expect(page.getByRole("button", { name: "Metti in pausa" })).toBeVisible();
+
+  await skipTimer("uno@example.com");
+  await page.reload();
+  await finish.click();
+  await shot(page, "07-domande");
+  await answer(page, "non lo so");
+  await expect(page.getByRole("heading", { name: "Non ci siamo" })).toBeVisible();
+  await shot(page, "08-rifare");
+
+  await page.getByRole("button", { name: "Riprova adesso" }).click();
+  await expect(page.getByRole("timer")).toBeVisible();
+  await skipTimer("uno@example.com");
+  await page.reload();
+  await finish.click();
+  await answer(page, "giusto, perché dimezza ogni volta");
+  await expect(page.getByRole("heading", { name: "Chiusa" })).toBeVisible();
+  await shot(page, "09-chiusa");
+
+  await page.getByRole("link", { name: "Torna a oggi" }).click();
+  await expect(page.getByText("La principale è chiusa")).toBeVisible();
+  await page.getByRole("link", { name: "8 carte da ripassare" }).click();
+  await page.getByRole("button", { name: "Mostra la risposta" }).click();
+  await shot(page, "10-ripasso");
+  await page.getByRole("button", { name: "La sapevo", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "7 carte" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Impostazioni" }).click();
+  await expect(page.getByText("chiave che finisce per 1234")).toBeVisible();
+  await shot(page, "11-impostazioni");
+});
+
+test("se salti, la schermata è rossa e l'impegno torna", async ({ page }) => {
+  await withPlan(page, "due@example.com");
+  const { rows } = await sql("select id from \"user\" where email = 'due@example.com'");
+  const id = rows[0].id;
+  await sql("update profile set streak = 4, best = 6, open_from = open_from - 1 where user_id = $1", [id]);
+  await sql("update task set day = day - 1 where user_id = $1", [id]);
+
+  await page.goto("/oggi");
+  await expect(page.getByRole("heading", { name: "Ieri hai saltato" })).toBeVisible();
+  await expect(page.locator('[data-field="debito"]')).toBeVisible();
+  await shot(page, "12-saltato");
+  await page.getByRole("button", { name: "Non avevo voglia" }).click();
+  await expect(page.getByText("La voglia non è un requisito")).toBeVisible();
+  await page.getByRole("button", { name: "Fammi vedere oggi" }).click();
+  await expect(page.getByText("Serie a zero. Record 6.")).toBeVisible();
+  await expect(page.getByText("Recupero, rimandato una volta").first()).toBeVisible();
+
+  await sql("update profile set main_time = '00:00' where user_id = $1", [id]);
+  await page.goto("/oggi");
+  await expect(page.getByText("Dovevi iniziare alle 00:00")).toBeVisible();
+  await shot(page, "13-ritardo");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await shot(page, "14-desktop");
+});
+
+test("chi stava male riprende la serie", async ({ page }) => {
+  await withPlan(page, "tre@example.com");
+  await sql("update profile set streak = 4, open_from = open_from - 1 where user_id = (select id from \"user\" where email = 'tre@example.com')");
+  await sql("update task set day = day - 1 where user_id = (select id from \"user\" where email = 'tre@example.com')");
+  await page.goto("/oggi");
+  await page.getByRole("button", { name: "Stavo male" }).click();
+  await expect(page.getByText("Ti ho ridato la serie")).toBeVisible();
+  await page.getByRole("button", { name: "Fammi vedere oggi" }).click();
+  await expect(page.getByText("Serie di 4 giorni")).toBeVisible();
+});
+
+test("AI esaurita: la verifica resta in sospeso e le risposte non si perdono", async ({ page }) => {
+  await withPlan(page, "quattro@example.com");
+  await page.goto("/oggi");
+  await page.getByRole("button", { name: "Inizia", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Riassunto" })).toBeVisible();
+  await skipTimer("quattro@example.com");
+  await page.reload();
+  await page.getByRole("button", { name: "Ho finito, interrogami" }).click();
+  await expect(page.getByRole("heading", { name: "Dimostralo" })).toBeVisible();
+  await sql("delete from ai_connection where user_id = (select id from \"user\" where email = 'quattro@example.com')");
+  await answer(page, "giusto e salvato");
+  await expect(page.getByText("Le risposte sono salvate.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("textbox").first()).toHaveValue("giusto e salvato");
+});
+
+test("chiave rifiutata, accessi negati ed eliminazione", async ({ page, request }) => {
+  for (const path of ["/oggi", "/esami", "/impostazioni"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL("/");
+  }
+  expect((await request.post("/api/ai/prepara", { data: { topicId: "x" } })).status()).toBe(401);
+
+  await withPlan(page, "cinque@example.com");
+  await sql("insert into \"user\" (id, name, email) values ('altro', '', 'altro@example.com')");
+  await sql("insert into exam (id, user_id, name, date) values ('altro', 'altro', 'Altro', current_date + 30)");
+  const { rows } = await sql(
+    `insert into topic (id, user_id, exam_id, position, title, minutes, source)
+     values ('altro', 'altro', 'altro', 0, 'Di un altro', 30, '{"materialId":"x","from":1,"to":1}') returning id`,
+  );
+  expect((await page.goto(`/argomento/${rows[0].id}`))!.status()).toBe(404);
+  const stolen = await page.evaluate((topicId) => fetch("/api/ai/prepara", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ topicId }) }).then((r) => r.status), rows[0].id);
+  expect(stolen).toBe(404);
+
+  const start = await page.request.get("/api/ai/openrouter/start", { maxRedirects: 0 });
+  const target = new URL(start.headers().location!);
+  expect(target.origin + target.pathname).toBe("https://openrouter.ai/auth");
+  expect(target.searchParams.get("callback_url")).toMatch(/\/api\/ai\/openrouter\/callback$/);
+  expect(target.searchParams.get("code_challenge")).toHaveLength(43);
+  const back = await page.request.get("/api/ai/openrouter/callback", { maxRedirects: 0 });
+  expect(back.headers().location).toMatch(/collega\?esito=errore$/);
+
+  await page.goto("/impostazioni");
+  await page.getByRole("button", { name: "Scollega questa AI" }).click();
+  await page.getByRole("button", { name: "Tocca ancora per scollegarla" }).click();
+  await page.getByRole("link", { name: "Collega la tua AI" }).click();
+  await page.getByText("Ho già una chiave API").click();
+  await page.getByLabel("Chiave", { exact: true }).fill("sk-rotta-1234");
+  await page.getByRole("button", { name: "Collega questa chiave" }).click();
+  await expect(page.getByText("La tua AI ha rifiutato la chiave")).toBeVisible();
+
+  await page.goto("/impostazioni");
+  await page.getByText("Elimina il mio account").click();
+  await page.getByLabel("Scrivi elimina per confermare").fill("elimina");
+  await page.getByRole("button", { name: "Elimina tutto" }).click();
+  await expect(page).toHaveURL("/");
+  expect((await sql("select 1 from \"user\" where email = 'cinque@example.com'")).rowCount).toBe(0);
+});
+
+test("è installabile e avvisa quando manca la rete", async ({ page, context, request }) => {
+  const manifest = await (await request.get("/manifest.webmanifest")).json();
+  for (const icon of manifest.icons) expect((await request.get(icon.src)).ok()).toBe(true);
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then((r) => r.active && new Promise((ok) => setTimeout(ok, 300))));
+  await context.setOffline(true);
+  await page.goto("/privacy").catch(() => {});
+  await expect(page.getByRole("heading", { name: "Sei senza rete" })).toBeVisible();
+});
