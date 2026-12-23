@@ -235,14 +235,14 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
           </ButtonLink>
         ) : sim.readyQuestionCount >= SIMULATION_QUESTIONS ? (
           <div className="space-y-2">
-            <p className="text-soft">6 domande dagli argomenti già pronti, 45 minuti senza pausa, voto indicativo in trentesimi. Non tocca la serie.</p>
+            <p className="text-soft">6 domande dagli argomenti che hai già verificato, 45 minuti senza pausa, voto indicativo in trentesimi. Non tocca la serie.</p>
             <ActionButton kind="secondary" action={beginSimulation.bind(null, id)}>
               Avvia simulazione (45 min)
             </ActionButton>
           </div>
         ) : (
           <p className="text-soft">
-            Servono almeno {SIMULATION_QUESTIONS} domande pronte per avviare una simulazione (ora ne hai {sim.readyQuestionCount}). Prepara altri argomenti.
+            Si sblocca quando superi la verifica di almeno un argomento: le domande arrivano solo da quelli.
           </p>
         )}
         {sim.past.length > 0 && (

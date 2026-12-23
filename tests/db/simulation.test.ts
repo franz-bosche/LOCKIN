@@ -1,27 +1,31 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { aiUsage, db, dayLog, exam, examSimulation, material, profile, studySession, task, topic, user } from "@/db";
 import { saveConnection } from "@/lib/ai/connection";
 import { SIMULATION_SECONDS } from "@/lib/simulation";
-import { ownSimulation, saveSimulationAnswers, startSimulation, submitAndGradeSimulation } from "@/lib/simulation-db";
+import { ownSimulation, saveSimulationAnswers, simulationSummaryForExam, startSimulation, submitAndGradeSimulation } from "@/lib/simulation-db";
 import { prepareTopic, splitAndPlan, weakSpotsForExam, type Member } from "@/lib/study";
 import { addDays, localNow } from "@/lib/time";
 
 const { day: today } = localNow(new Date(), "Europe/Rome");
 let seq = 0;
 
-async function setupReadyExam(key = "sk-buona") {
+async function setupReadyExam({ verified = true } = {}) {
   const id = `u-sim-${++seq}`;
   await db.insert(user).values({ id, name: "", email: `${id}@example.com` });
   await db.insert(profile).values({ userId: id, mainTime: "15:00", weekly: Array(7).fill(120), openFrom: today, streak: 3, best: 5 });
-  await saveConnection(id, { provider: "openrouter", apiKey: key, model: "openrouter/free" });
+  await saveConnection(id, { provider: "openrouter", apiKey: "sk-buona", model: "openrouter/free" });
   const [e] = await db.insert(exam).values({ userId: id, name: "Algoritmi", date: addDays(today, 20) }).returning();
   await db.insert(material).values({ userId: id, examId: e!.id, name: "dispensa.pdf", kind: "pdf", pages: ["uno", "due", "tre", "quattro", "cinque"] });
   const m: Member = { userId: id, today, minutes: 9 * 60, weekly: Array(7).fill(120) };
   await splitAndPlan(m, e!.id);
   const topics = await db.select().from(topic).where(eq(topic.examId, e!.id));
   await prepareTopic(id, topics[0]!.id);
-  return { userId: id, examId: e!.id };
+  if (verified) {
+    const [first] = await db.select({ id: task.id }).from(task).where(and(eq(task.topicId, topics[0]!.id), eq(task.kind, "studio"))).limit(1);
+    await db.update(task).set({ status: "fatto", doneAt: new Date() }).where(eq(task.id, first!.id));
+  }
+  return { userId: id, examId: e!.id, topics };
 }
 
 beforeEach(async () => {
@@ -29,6 +33,23 @@ beforeEach(async () => {
 });
 
 describe("simulazione d'esame (DB)", () => {
+  it("non parte e non mostra domande di argomenti mai verificati, nemmeno se segnati Lo so già", async () => {
+    const { userId, examId, topics } = await setupReadyExam({ verified: false });
+    await db.update(topic).set({ known: true }).where(eq(topic.id, topics[0]!.id));
+
+    expect((await simulationSummaryForExam(userId, examId)).readyQuestionCount).toBe(0);
+    await expect(startSimulation(userId, examId)).rejects.toThrow(/Supera prima la verifica/);
+    expect(await db.select().from(examSimulation).where(eq(examSimulation.examId, examId))).toHaveLength(0);
+  });
+
+  it("pesca solo dagli argomenti verificati anche se altri sono pronti", async () => {
+    const { userId, examId, topics } = await setupReadyExam();
+    await prepareTopic(userId, topics[1]!.id);
+
+    const { simulation } = await ownSimulation(userId, await startSimulation(userId, examId));
+    expect(new Set(simulation.questions.map((q) => q.topicId))).toEqual(new Set([topics[0]!.id]));
+  });
+
   it("due avvii simultanei creano una sola simulazione aperta", async () => {
     const { userId, examId } = await setupReadyExam();
     await Promise.all([db.execute(sql`select pg_sleep(0.05)`), db.execute(sql`select pg_sleep(0.05)`)]);

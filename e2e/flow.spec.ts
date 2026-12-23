@@ -458,7 +458,18 @@ test("scarica il calendario .ics del piano dall'esame", async ({ page }) => {
 test("simulazione d'esame: avvia, il timer continua dopo reload, consegna, voto e correzioni", async ({ page }) => {
   await withPlan(page, "tredici@example.com");
   const examUrl = page.url();
-  // Attende che Preparer prepari almeno un argomento (8 domande pronte >= 6).
+  // Si sblocca solo dopo una verifica superata: le domande sono le stesse.
+  await expect(page.getByText("Si sblocca quando superi la verifica")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Avvia simulazione (45 min)" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Oggi", exact: true }).click();
+  await page.getByRole("button", { name: "Inizia", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Riassunto" })).toBeVisible();
+  await skipTimer("tredici@example.com");
+  await page.reload();
+  await page.getByRole("button", { name: "Ho finito, interrogami" }).click();
+  await answer(page, "giusto, perché dimezza ogni volta");
+  await expect(page.getByRole("heading", { name: "Chiusa" })).toBeVisible();
+  await page.goto(examUrl);
   await expect(page.getByRole("button", { name: "Avvia simulazione (45 min)" })).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Avvia simulazione (45 min)" }).click();
   await expect(page).toHaveURL(/\/simulazione\//);

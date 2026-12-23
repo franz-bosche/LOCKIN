@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
 import { db, exam, examSimulation, task, topic, type SimulationCheck } from "@/db";
 import { ask } from "./ai/client";
 import { AiError } from "./ai/errors";
@@ -17,6 +17,24 @@ import { ownExam } from "./study";
 
 const GRADING_TIMEOUT_MS = 5 * 60_000;
 
+/**
+ * Argomenti da cui può pescare la simulazione: pronti e con almeno una verifica superata.
+ * Le domande sono quelle delle verifiche e la correzione mostra le risposte: con gli altri si potrebbe copiare.
+ */
+const simulationTopics = (userId: string, examId: string) =>
+  and(
+    eq(topic.userId, userId),
+    eq(topic.examId, examId),
+    isNotNull(topic.questions),
+    inArray(
+      topic.id,
+      db
+        .select({ id: task.topicId })
+        .from(task)
+        .where(and(eq(task.userId, userId), eq(task.examId, examId), eq(task.status, "fatto"))),
+    ),
+  );
+
 export async function ownSimulation(userId: string, simulationId: string) {
   const [row] = await db
     .select({ simulation: examSimulation, exam })
@@ -33,7 +51,7 @@ export async function simulationSummaryForExam(userId: string, examId: string) {
     db
       .select({ questions: topic.questions })
       .from(topic)
-      .where(and(eq(topic.userId, userId), eq(topic.examId, examId), isNotNull(topic.questions))),
+      .where(simulationTopics(userId, examId)),
     db
       .select({
         id: examSimulation.id,
@@ -68,7 +86,7 @@ export async function startSimulation(userId: string, examId: string): Promise<s
     db
       .select({ id: topic.id, title: topic.title, known: topic.known, questions: topic.questions })
       .from(topic)
-      .where(and(eq(topic.userId, userId), eq(topic.examId, examId), isNotNull(topic.questions))),
+      .where(simulationTopics(userId, examId)),
     db
       .select({ topicId: task.topicId, kind: task.kind, status: task.status, share: task.share })
       .from(task)
@@ -94,7 +112,7 @@ export async function startSimulation(userId: string, examId: string): Promise<s
 
   const picked = pickSimulationQuestions(pools, used, SIMULATION_QUESTIONS);
   if (!picked) {
-    throw new UserError(`Servono almeno ${SIMULATION_QUESTIONS} domande pronte negli argomenti dell'esame.`);
+    throw new UserError("Supera prima la verifica di almeno un argomento: la simulazione usa solo quelli.");
   }
 
   const [created] = await db
