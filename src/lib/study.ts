@@ -1,20 +1,23 @@
 import "server-only";
-import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, notExists, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { createEmptyCard } from "ts-fsrs";
 import { db, exam, flashcard, material, studySession, task, topic, type Check, type Question, type Source, type Tx } from "@/db";
 import { ask, type Image } from "./ai/client";
 import { AiError } from "./ai/errors";
+import { batches, missingPages, size, slice, withoutRepeats, type Range } from "./coverage";
 import { CHECK, checkSchema, quote, STUDY, studySchema, TOPICS, topicsSchema } from "./ai/prompts";
 import { UserError } from "./errors";
 import { planExam } from "./planner";
 import { PASS_MARK, QUESTIONS_PER_CHECK, requiredSeconds, sortTasks } from "./streak";
-import { localNow, type Day } from "./time";
+import { addDays, localNow, weekday, type Day } from "./time";
 
 export type Member = { userId: string; today: Day; minutes: number; weekly: number[] };
 
 const TOPICS_BUDGET = 60_000;
 const STUDY_BUDGET = 60_000;
 const MAX_TOPICS = 40;
+/** La funzione muore a 300 secondi: prima bisogna aver salvato. */
+const SPLIT_MS = 270_000;
 /** Le flashcard restano fuori dal ripasso finché l'argomento non è stato studiato. */
 export const NOT_STARTED = new Date("9999-01-01T00:00:00Z");
 const PREPARING_TIMEOUT_MS = 5 * 60_000;
@@ -34,90 +37,150 @@ export async function ownTopic(userId: string, topicId: string) {
   return t;
 }
 
-/** Divide in argomenti i materiali non ancora divisi, poi (ri)calcola il piano. Costa una richiesta AI. */
+type Stretch = Range & { material: number };
+type NewTopic = Stretch & { title: string; minutes: number };
+
+/** Tratti di ogni materiale che il piano non copre ancora. */
+const uncovered = (materials: { id: string; pages: string[] }[], sources: Source[], fresh: Stretch[] = []): Stretch[] =>
+  materials.flatMap((x, material) =>
+    missingPages(x.pages.length, [...sources.filter((s) => s.materialId === x.id), ...fresh.filter((f) => f.material === material)]).map((r) => ({ ...r, material })),
+  );
+
+/** Divide in argomenti le pagine che il piano non copre ancora, poi lo (ri)calcola. Costa una richiesta AI ogni 250 pagine circa. */
 export async function splitAndPlan(m: Member, examId: string) {
+  const started = Date.now();
   const e = await ownExam(m.userId, examId);
   if (e.date <= m.today) throw new UserError("La data dell'esame è passata: spostala prima di fare il piano.");
 
-  const materials = await db
-    .select()
-    .from(material)
-    .where(
-      and(
-        eq(material.examId, examId),
-        notExists(
-          db
-            .select({ one: sql`1` })
-            .from(topic)
-            .where(and(eq(topic.examId, examId), sql`${topic.source}->>'materialId' = ${material.id}`)),
-        ),
-      ),
-    )
-    .orderBy(asc(material.createdAt));
-
-  if (materials.length) {
-    const pageCount = materials.reduce((n, x) => n + x.pages.length, 0);
-    const perPage = clamp(TOPICS_BUDGET / pageCount, 60, 1200);
-    const text = materials
-      .map((x, i) =>
-        quote(
-          "materiale",
-          `Materiale ${i + 1}: ${x.name}\n${x.pages.map((p, n) => `[pagina ${n + 1}] ${p.slice(0, perPage)}`).join("\n")}`,
-        ),
-      )
-      .join("\n\n")
-      .slice(0, TOPICS_BUDGET * 2);
-    const { topics } = await ask(m.userId, { instructions: TOPICS, prompt: `Esame: ${e.name}\n\n${text}`, schema: topicsSchema });
-
-    const rows = topics.slice(0, MAX_TOPICS).flatMap((t) => {
-      const source = materials[Math.round(t.material) - 1];
-      if (!source || !t.title.trim()) return [];
-      const from = clamp(t.from, 1, source.pages.length);
-      return [
-        {
-          title: t.title.trim().slice(0, 120),
-          minutes: clamp(t.minutes, 20, 180),
-          source: { materialId: source.id, from, to: clamp(t.to, from, source.pages.length) } satisfies Source,
-        },
-      ];
-    });
-    if (!rows.length) throw new AiError("formato");
-
-    await db.transaction(async (tx) => {
-      const [last] = await tx.select({ n: count() }).from(topic).where(eq(topic.examId, examId));
-      await tx.insert(topic).values(rows.map((r, i) => ({ ...r, userId: m.userId, examId, position: last!.n + i })));
-      await replanIn(tx, m, examId);
-    });
-    return;
+  const materials = await db.select().from(material).where(eq(material.examId, examId)).orderBy(asc(material.createdAt));
+  const existing = await db.select({ source: topic.source }).from(topic).where(eq(topic.examId, examId));
+  const sources = existing.map((t) => t.source);
+  const todo = uncovered(materials, sources);
+  if (!todo.length) {
+    if (!existing.length) throw new UserError("Carica prima i materiali.");
+    return replan(m, examId);
   }
 
-  const [existing] = await db.select({ n: count() }).from(topic).where(eq(topic.examId, examId));
-  if (!existing!.n) throw new UserError("Carica prima i materiali.");
-  await replan(m, examId);
+  const perTopic = Math.max(12, todo.reduce((n, r) => n + size(r), 0) / MAX_TOPICS);
+  const split = async (batch: Stretch[]): Promise<NewTopic[]> => {
+    const pageCount = batch.reduce((n, r) => n + size(r), 0);
+    const perPage = clamp(TOPICS_BUDGET / pageCount, 60, 1200);
+    const text = batch
+      .map((r) => {
+        const x = materials[r.material]!;
+        const pages = x.pages.slice(r.from - 1, r.to).map((p, i) => `[pagina ${r.from + i}] ${p.slice(0, perPage)}`);
+        return quote("materiale", `Materiale ${r.material + 1}: ${x.name}, da pagina ${r.from} a pagina ${r.to}\n${pages.join("\n")}`);
+      })
+      .join("\n\n");
+    const { topics } = await ask(m.userId, {
+      instructions: TOPICS,
+      prompt: `Esame: ${e.name}\nPagine da coprire: ${pageCount}. Servono circa ${Math.ceil(pageCount / perTopic)} argomenti.\n\n${text}`,
+      schema: topicsSchema,
+    });
+    const found = topics.slice(0, MAX_TOPICS).flatMap((t) =>
+      batch
+        .filter((r) => r.material === Math.round(t.material) - 1 && t.title.trim())
+        .map((r) => ({ title: t.title.trim(), minutes: t.minutes, material: r.material, from: Math.max(r.from, Math.round(t.from)), to: Math.min(r.to, Math.round(t.to)) }))
+        .filter((r) => r.from <= r.to),
+    );
+    return withoutRepeats(found).flatMap((t) => {
+      const parts = slice(t);
+      return parts.map((r, i) => ({
+        ...t,
+        ...r,
+        title: parts.length > 1 ? `${t.title.slice(0, 105)} (${i + 1} di ${parts.length})` : t.title.slice(0, 120),
+        minutes: clamp(Math.max(t.minutes / parts.length, size(r) * 2), 20, 180),
+      }));
+    });
+  };
+  const splitAll = async (ranges: Stretch[]) => {
+    const results = await Promise.allSettled(batches(ranges).map(split));
+    const found = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+    const failed = results.find((r) => r.status === "rejected");
+    return { found, error: failed?.reason as unknown };
+  };
+
+  const first = await splitAll(todo);
+  if (!first.found.length && first.error) throw first.error;
+  const rows = first.found;
+
+  // La AI a volte si ferma ai primi capitoli: le si richiede solo ciò che manca, finché c'è tempo.
+  const left = SPLIT_MS - (Date.now() - started);
+  const skipped = uncovered(materials, sources, rows);
+  if (skipped.length && left > 20_000) {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<null>((done) => (timer = setTimeout(done, left, null)));
+    const second = await Promise.race([splitAll(skipped), timeout]);
+    clearTimeout(timer);
+    rows.push(...(second?.found ?? []));
+  }
+  // Quello che resta entra comunque nel piano, con un titolo che dice quali pagine sono.
+  for (const gap of uncovered(materials, sources, rows))
+    for (const r of slice(gap, 20))
+      rows.push({ ...r, material: gap.material, title: `${materials[gap.material]!.name.replace(/\.\w+$/, "").slice(0, 60)}, pagine ${r.from}-${r.to}`, minutes: clamp(size(r) * 3, 20, 180) });
+  // Le aggiunte tornano al loro posto; tra materiali diversi vale l'ordine di caricamento.
+  if (skipped.length) rows.sort((a, b) => a.material - b.material || a.from - b.from);
+
+  await db.transaction(async (tx) => {
+    await tx.select({ id: exam.id }).from(exam).where(eq(exam.id, examId)).for("update");
+    const now = await tx.select({ position: topic.position }).from(topic).where(eq(topic.examId, examId));
+    // Un'altra pagina può aver finito prima: non si aggiungono doppioni.
+    if (now.length === existing.length) {
+      const start = Math.max(-1, ...now.map((t) => t.position)) + 1;
+      await tx.insert(topic).values(
+        rows.map((r, i) => ({ title: r.title, minutes: r.minutes, source: { materialId: materials[r.material]!.id, from: r.from, to: r.to } satisfies Source, userId: m.userId, examId, position: start + i })),
+      );
+    }
+    await replanAll(tx, m, examId);
+  });
 }
 
-export async function replan(m: Member, examId: string) {
-  await ownExam(m.userId, examId);
-  await db.transaction((tx) => replanIn(tx, m, examId));
+/** Ricalcola il piano. Gli esami si dividono le ore, quindi si ricalcolano insieme. */
+export async function replan(m: Member, examId?: string) {
+  if (examId) await ownExam(m.userId, examId);
+  await db.transaction((tx) => replanAll(tx, m, examId));
+}
+
+async function replanAll(tx: Tx, m: Member, examId = "") {
+  const all = await tx.select({ id: exam.id, date: exam.date }).from(exam).where(eq(exam.userId, m.userId)).orderBy(asc(exam.id)).for("update");
+  const topics = await tx.select({ id: topic.id, examId: topic.examId, minutes: topic.minutes }).from(topic).where(eq(topic.userId, m.userId));
+  const done = await tx.select({ topicId: task.topicId, share: task.share }).from(task).where(and(eq(task.userId, m.userId), eq(task.status, "fatto")));
+  const exams = all
+    .filter((e) => topics.some((t) => t.examId === e.id) && (e.date > m.today || e.id === examId))
+    .map((e) => ({
+      ...e,
+      work: topics
+        .filter((t) => t.examId === e.id)
+        .reduce((n, t) => n + t.minutes * Math.max(0.1, 1 - done.filter((d) => d.topicId === t.id).reduce((x, d) => x + d.share, 0)), 0),
+    }));
+
+  /** Parte della giornata che spetta a un esame: in base a quanto resta da studiare, ma nessuno resta a secco. */
+  const shareOf = (id: string, day: Day) => {
+    const active = exams.filter((e) => e.date > day);
+    const total = active.reduce((n, e) => n + e.work, 0);
+    const weights = active.map((e) => ({ id: e.id, w: Math.max(e.work / total, 0.6 / active.length) }));
+    return (weights.find((x) => x.id === id)?.w ?? 0) / weights.reduce((n, x) => n + x.w, 0);
+  };
+  for (const e of exams) await replanIn(tx, m, e.id, (day) => shareOf(e.id, day));
 }
 
 /**
  * Ricalcola i giorni futuri. Ciò che è già in programma per oggi resta (entro le ore di oggi):
  * ricalcolare non deve essere un modo per scappare dagli impegni.
  */
-async function replanIn(tx: Tx, m: Member, examId: string) {
+async function replanIn(tx: Tx, m: Member, examId: string, share: (day: Day) => number) {
   const [e] = await tx.select().from(exam).where(eq(exam.id, examId)).for("update");
   const topics = await tx.select().from(topic).where(eq(topic.examId, examId)).orderBy(asc(topic.position));
   const tasks = await tx.select().from(task).where(eq(task.examId, examId));
-  const others = await tx
-    .select({ day: task.day, minutes: sql<number>`sum(${task.minutes})::int` })
+  const [others] = await tx
+    .select({ minutes: sql<number>`coalesce(sum(${task.minutes}), 0)::int` })
     .from(task)
-    .where(and(eq(task.userId, m.userId), ne(task.examId, examId), gte(task.day, m.today), inArray(task.status, ["da_fare", "sospeso", "fatto"])))
-    .groupBy(task.day);
+    .where(and(eq(task.userId, m.userId), ne(task.examId, examId), eq(task.day, m.today), inArray(task.status, ["da_fare", "sospeso", "fatto"])));
 
-  const load: Record<Day, number> = Object.fromEntries(others.map((o) => [o.day, o.minutes]));
-  const weekdayIndex = (new Date(`${m.today}T00:00:00Z`).getUTCDay() + 6) % 7;
-  const todayCapacity = m.weekly[weekdayIndex] ?? 0;
+  // Oggi conta ciò che gli altri esami hanno già in programma; dai giorni dopo ognuno ha la sua parte.
+  const load: Record<Day, number> = { [m.today]: others!.minutes };
+  for (let day = addDays(m.today, 1); day < e!.date; day = addDays(day, 1)) load[day] = Math.round((m.weekly[weekday(day)] ?? 0) * (1 - share(day)));
+  const todayCapacity = m.weekly[weekday(m.today)] ?? 0;
 
   const done = tasks.filter((t) => t.status === "fatto");
   const dueToday = sortTasks(
@@ -142,7 +205,7 @@ async function replanIn(tx: Tx, m: Member, examId: string) {
       Math.max(0, 1 - settled.filter((x) => x.topicId === t.id && x.kind === "studio").reduce((n, x) => n + x.share, 0)),
     ]),
   );
-  const reviewed = new Set(settled.filter((x) => x.kind === "ripasso").map((x) => x.topicId));
+  const reviewed = new Set(settled.filter((x) => x.kind === "ripasso" && x.day > addDays(m.today, -3)).map((x) => x.topicId));
 
   const plan = planExam({
     topics: topics.map((t) => ({ id: t.id, minutes: remaining.get(t.id)! < 0.05 ? 0 : t.minutes * remaining.get(t.id)! })),

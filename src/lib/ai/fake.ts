@@ -46,7 +46,11 @@ export function fakeModel(key: string, model: string) {
 function reply(prompt: string) {
   if (prompt.includes("Dividi i materiali")) {
     const titles = ["Algoritmi e complessità", "Ordinamento", "Liste e pile", "Alberi binari", "Grafi e visite"];
-    return JSON.stringify({ topics: titles.map((title, i) => ({ title, material: 1, from: i + 1, to: i + 1, minutes: 45 + i * 10 })) });
+    // Pigra apposta: di ogni materiale copre solo le prime cinque pagine.
+    const [, material, from, to] = (prompt.match(/Materiale (\d+): .*?, da pagina (\d+) a pagina (\d+)/) ?? []).map(Number);
+    return JSON.stringify({
+      topics: titles.map((title, i) => ({ title, material, from: from! + i, to: from! + i, minutes: 45 + i * 10 })).filter((t) => t.to <= to!),
+    });
   }
   if (prompt.includes("Prepara il materiale")) {
     return JSON.stringify({

@@ -43,7 +43,7 @@ describe("piano", () => {
     expect(await db.select().from(topic)).toHaveLength(5);
     const tasks = await db.select().from(task);
     expect(tasks.some((t) => t.day === today)).toBe(true);
-    expect(tasks.filter((t) => t.kind === "ripasso")).toHaveLength(5);
+    expect(new Set(tasks.map((t) => t.day)).size).toBe(20);
   });
 
   it("ricalcolare non toglie gli impegni di oggi e non cresce", async () => {
@@ -65,8 +65,52 @@ describe("piano", () => {
     await db.insert(material).values({ userId: m.userId, examId, name: "slide.pdf", kind: "pdf", pages: ["a", "b"] });
     await splitAndPlan(m, examId);
     const topics = await db.select().from(topic).orderBy(topic.position);
-    expect(topics.length).toBe(10);
+    expect(topics.length).toBe(7);
     expect(topics.at(-1)!.source.to).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("copertura e giorni", () => {
+  const long = (n: number) => Array.from({ length: n }, (_, i) => `testo ${i + 1}`);
+
+  it("663 pagine finiscono tutte nel piano anche se la AI si ferma alle prime cinque", async () => {
+    const { m, examId } = await student();
+    await db.update(material).set({ pages: long(663) });
+    await splitAndPlan(m, examId);
+    const topics = await db.select().from(topic).orderBy(topic.position);
+    const pages = new Set(topics.flatMap((t) => Array.from({ length: t.source.to - t.source.from + 1 }, (_, i) => t.source.from + i)));
+    expect(pages.size).toBe(663);
+    expect(topics[0]!.title).toBe("Algoritmi e complessità");
+    const tasks = await db.select().from(task);
+    expect(new Set(tasks.map((t) => t.day)).size).toBe(20);
+    expect(new Set(tasks.filter((t) => t.kind === "studio").map((t) => t.topicId)).size).toBe(topics.length);
+  });
+
+  it("completa un piano già fatto senza toccare gli argomenti che ci sono", async () => {
+    const { m, examId } = await student();
+    await splitAndPlan(m, examId);
+    const before = (await db.select().from(topic)).map((t) => t.id);
+    await db.update(material).set({ pages: long(200) });
+    await splitAndPlan(m, examId);
+    const after = await db.select().from(topic);
+    expect(after.map((t) => t.id)).toEqual(expect.arrayContaining(before));
+    expect(Math.max(...after.map((t) => t.source.to))).toBe(200);
+  });
+
+  it("due esami si dividono le ore e nessuno resta fuori", async () => {
+    const { m, examId } = await student();
+    await db.update(material).set({ pages: long(663) });
+    await splitAndPlan(m, examId);
+    const [e] = await db.insert(exam).values({ userId: m.userId, name: "Fisica", date: addDays(today, 16) }).returning();
+    await db.insert(material).values({ userId: m.userId, examId: e!.id, name: "fisica.pdf", kind: "pdf", pages: long(300) });
+    await splitAndPlan(m, e!.id);
+    const tasks = await db.select().from(task);
+    const days = (id: string) => new Set(tasks.filter((t) => t.examId === id && t.day > today).map((t) => t.day)).size;
+    expect(days(e!.id)).toBe(15);
+    expect(days(examId)).toBe(19);
+    const minutes = new Map<string, number>();
+    for (const t of tasks) minutes.set(t.day, (minutes.get(t.day) ?? 0) + t.minutes);
+    expect(Math.max(...minutes.values())).toBeLessThanOrEqual(130);
   });
 });
 

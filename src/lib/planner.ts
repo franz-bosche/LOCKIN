@@ -29,6 +29,8 @@ export type PlanInput = {
 
 const MIN_FREE = 20;
 const MAX_CHUNK = 60;
+/** Con poca materia le sessioni si accorciano fino a qui, per averne una in ogni giorno. */
+const SHORT_CHUNK = 25;
 const MIN_CHUNK = 10;
 const REVIEW_SHARE = 0.2;
 
@@ -77,9 +79,10 @@ function spread(chunks: Chunk[], slots: Slot[]): PlannedTask[] {
   });
 }
 
-function studyChunks(topics: PlanTopic[]): Chunk[] {
+function studyChunks(topics: PlanTopic[], days: number): Chunk[] {
+  const longest = Math.min(MAX_CHUNK, Math.max(SHORT_CHUNK, Math.ceil(sum(topics.map((t) => t.minutes)) / Math.max(1, days))));
   return topics.filter((t) => t.minutes > 0).flatMap((t) => {
-    const parts = Math.max(1, Math.ceil(t.minutes / MAX_CHUNK));
+    const parts = Math.max(1, Math.ceil(t.minutes / longest));
     return Array.from({ length: parts }, (_, i) => ({
       topicId: t.id,
       kind: "studio" as const,
@@ -90,6 +93,25 @@ function studyChunks(topics: PlanTopic[]): Chunk[] {
   });
 }
 
+const reviewMinutes = (t: PlanTopic) => Math.max(15, round5(t.minutes / 3));
+
+/** Nessun giorno utile resta vuoto: dove manca lo studio si ripassa l'argomento già visto che non si tocca da più tempo. */
+function fillGaps(tasks: PlannedTask[], slots: Slot[], topics: PlanTopic[]): PlannedTask[] {
+  const toStudy = new Set(tasks.filter((t) => t.kind === "studio").map((t) => t.topicId));
+  const lastSeen = new Map<string, number>();
+  return slots.flatMap(({ day, free }, i) => {
+    let mine = tasks.filter((t) => t.day === day);
+    if (!mine.length) {
+      const [topic] = topics
+        .filter((t) => lastSeen.has(t.id) || !toStudy.has(t.id))
+        .sort((a, b) => (lastSeen.get(a.id) ?? -1) - (lastSeen.get(b.id) ?? -1));
+      if (topic) mine = [{ topicId: topic.id, kind: "ripasso", day, minutes: Math.min(free, reviewMinutes(topic)), part: 1, parts: 1 }];
+    }
+    mine.forEach((t) => lastSeen.set(t.topicId, i));
+    return mine;
+  });
+}
+
 export function planExam({ topics, reviews = topics, today, examDate, weekly, load = {} }: PlanInput): Plan {
   const slots: Slot[] = [];
   for (let day = today; day < examDate; day = addDays(day, 1)) {
@@ -97,18 +119,18 @@ export function planExam({ topics, reviews = topics, today, examDate, weekly, lo
     if (free >= MIN_FREE) slots.push({ day, free });
   }
 
-  const chunks = studyChunks(topics);
+  const reviewDays = slots.length >= 4 ? Math.max(1, Math.round(slots.length * REVIEW_SHARE)) : 0;
+  const chunks = studyChunks(topics, slots.length - reviewDays);
   const wanted = sum(chunks.map((c) => c.minutes));
   if (!slots.length) return { tasks: [], missingMinutes: wanted };
 
-  const reviewDays = slots.length >= 4 ? Math.max(1, Math.round(slots.length * REVIEW_SHARE)) : 0;
   const study = spread(chunks, slots.slice(0, slots.length - reviewDays));
   const review = reviewDays
     ? spread(
         reviews.map((t) => ({
           topicId: t.id,
           kind: "ripasso" as const,
-          minutes: Math.max(15, round5(t.minutes / 3)),
+          minutes: reviewMinutes(t),
           part: 1,
           parts: 1,
         })),
@@ -117,7 +139,7 @@ export function planExam({ topics, reviews = topics, today, examDate, weekly, lo
     : [];
 
   return {
-    tasks: [...study, ...review],
+    tasks: fillGaps([...study, ...review], slots, reviews.length ? reviews : topics),
     missingMinutes: Math.max(0, wanted - sum(study.map((t) => t.minutes))),
   };
 }
