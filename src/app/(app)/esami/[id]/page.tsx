@@ -66,6 +66,93 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
     .flatMap((m) => missingPages(m.pages, topics.filter((t) => t.source.materialId === m.id).map((t) => t.source)))
     .reduce((n, r) => n + size(r), 0);
 
+  // Appena c'è qualcosa da vedere sta sopra il piano, che può essere lungo; prima sarebbe solo d'ingombro.
+  const practiced = weak.hasChecks || sim.readyQuestionCount > 0;
+  const practice = topics.length > 0 && (
+    <section className="mt-12">
+      <h2 className="heading mb-3">Simulazione d&apos;esame</h2>
+      {sim.openSimulationId ? (
+        <ButtonLink href={`/simulazione/${sim.openSimulationId}`} kind="secondary">
+          Riprendi simulazione
+        </ButtonLink>
+      ) : sim.readyQuestionCount >= SIMULATION_QUESTIONS ? (
+        <div className="space-y-2">
+          <p className="text-soft">6 domande dagli argomenti che hai già verificato, 45 minuti senza pausa, voto indicativo in trentesimi. Non tocca la serie.</p>
+          <ActionButton kind="secondary" action={beginSimulation.bind(null, id)}>
+            Avvia simulazione (45 min)
+          </ActionButton>
+        </div>
+      ) : (
+        <p className="text-soft">
+          Si sblocca quando superi la verifica di almeno un argomento: le domande arrivano solo da quelli.
+        </p>
+      )}
+      {sim.past.length > 0 && (
+        <ul className="mt-5">
+          {sim.past.map((p) => {
+            const day = localNow(p.endedAt ?? p.startedAt, profile.timeZone).day;
+            const grade = p.grade ?? 0;
+            return (
+              <li key={p.id} className="border-t-2 border-line">
+                <Link href={`/simulazione/${p.id}`} className="flex min-h-11 items-baseline justify-between gap-4 py-3">
+                  <span className="font-semibold">{formatDay(day, { day: "numeric", month: "long", year: "numeric" })}</span>
+                  <span className={`shrink-0 font-bold ${grade >= 18 ? "text-done" : "text-alarm"}`}>
+                    {grade >= 18 ? `${grade}/30` : `${grade}/30 — insufficiente`}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <details className="mt-6 border-t-2 border-line pt-4">
+        <summary className="min-h-11 cursor-pointer font-semibold">
+          {totalMistakes > 0 ? `Punti deboli (${totalMistakes})` : "Punti deboli"}
+        </summary>
+        {!weak.hasChecks ? (
+          <p className="mt-3 text-soft">Nessuna verifica ancora fatta per questo esame.</p>
+        ) : weak.topics.length === 0 ? (
+          <p className="mt-3 text-soft">Nessun errore aperto nelle verifiche.</p>
+        ) : (
+          <ol className="mt-3 space-y-6">
+            {weak.topics.map((tp) => (
+              <li key={tp.topicId} className="border-t-2 border-line pt-4">
+                <div className="flex items-baseline justify-between gap-3">
+                  <Link href={`/argomento/${tp.topicId}`} className="min-w-0 text-lg font-semibold underline underline-offset-4">
+                    {tp.topicTitle}
+                  </Link>
+                  <span className="shrink-0 text-sm text-soft">
+                    {tp.mistakes.length} {tp.mistakes.length === 1 ? "errore" : "errori"}
+                  </span>
+                </div>
+                <ul className="mt-3 space-y-4">
+                  {tp.mistakes.map((m) => (
+                    <li key={m.question} className="border-l-4 border-alarm bg-slab p-3">
+                      <p className="font-semibold">
+                        <Line text={m.question} />
+                      </p>
+                      <p className="mt-2 text-base text-soft">
+                        Hai risposto: <Line text={m.given} />
+                      </p>
+                      {m.note && (
+                        <p className="mt-2 text-base">
+                          <Line text={m.note} />
+                        </p>
+                      )}
+                      <p className="mt-2 text-base text-done">
+                        Risposta attesa: <Line text={m.answer} />
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ol>
+        )}
+      </details>
+    </section>
+  );
+
   return (
     <Page>
       <h1 className="title mb-2">{e.name}</h1>
@@ -109,6 +196,8 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
           </div>
         </section>
       )}
+
+      {practiced && practice}
 
       {topics.length > 0 && (
         <section className="mt-12">
@@ -165,51 +254,6 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
             ))}
           </ol>
           <details className="mt-6 border-t-2 border-line pt-4">
-            <summary className="min-h-11 cursor-pointer font-semibold">
-              {totalMistakes > 0 ? `Punti deboli (${totalMistakes})` : "Punti deboli"}
-            </summary>
-            {!weak.hasChecks ? (
-              <p className="mt-3 text-soft">Nessuna verifica ancora fatta per questo esame.</p>
-            ) : weak.topics.length === 0 ? (
-              <p className="mt-3 text-soft">Nessun errore aperto nelle verifiche.</p>
-            ) : (
-              <ol className="mt-3 space-y-6">
-                {weak.topics.map((tp) => (
-                  <li key={tp.topicId} className="border-t-2 border-line pt-4">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <Link href={`/argomento/${tp.topicId}`} className="min-w-0 text-lg font-semibold underline underline-offset-4">
-                        {tp.topicTitle}
-                      </Link>
-                      <span className="shrink-0 text-sm text-soft">
-                        {tp.mistakes.length} {tp.mistakes.length === 1 ? "errore" : "errori"}
-                      </span>
-                    </div>
-                    <ul className="mt-3 space-y-4">
-                      {tp.mistakes.map((m) => (
-                        <li key={m.question} className="border-l-4 border-alarm bg-slab p-3">
-                          <p className="font-semibold">
-                            <Line text={m.question} />
-                          </p>
-                          <p className="mt-2 text-base text-soft">
-                            Hai risposto: <Line text={m.given} />
-                          </p>
-                          {m.note && (
-                            <p className="mt-2 text-base">
-                              <Line text={m.note} />
-                            </p>
-                          )}
-                          <p className="mt-2 text-base text-done">
-                            Risposta attesa: <Line text={m.answer} />
-                          </p>
-                        </li>
-                      ))}
-                    </ul>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </details>
-          <details className="mt-6 border-t-2 border-line pt-4">
             <summary className="min-h-11 cursor-pointer font-semibold">Tutti gli argomenti</summary>
             <ol>
               {rows.map((t) => (
@@ -227,43 +271,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
         </section>
       )}
 
-      <section className="mt-12 border-t-2 border-line pt-6">
-        <h2 className="heading mb-3">Simulazione d&apos;esame</h2>
-        {sim.openSimulationId ? (
-          <ButtonLink href={`/simulazione/${sim.openSimulationId}`} kind="secondary">
-            Riprendi simulazione
-          </ButtonLink>
-        ) : sim.readyQuestionCount >= SIMULATION_QUESTIONS ? (
-          <div className="space-y-2">
-            <p className="text-soft">6 domande dagli argomenti che hai già verificato, 45 minuti senza pausa, voto indicativo in trentesimi. Non tocca la serie.</p>
-            <ActionButton kind="secondary" action={beginSimulation.bind(null, id)}>
-              Avvia simulazione (45 min)
-            </ActionButton>
-          </div>
-        ) : (
-          <p className="text-soft">
-            Si sblocca quando superi la verifica di almeno un argomento: le domande arrivano solo da quelli.
-          </p>
-        )}
-        {sim.past.length > 0 && (
-          <ul className="mt-5">
-            {sim.past.map((p) => {
-              const day = localNow(p.endedAt ?? p.startedAt, profile.timeZone).day;
-              const grade = p.grade ?? 0;
-              return (
-                <li key={p.id} className="border-t-2 border-line">
-                  <Link href={`/simulazione/${p.id}`} className="flex min-h-11 items-baseline justify-between gap-4 py-3">
-                    <span className="font-semibold">{formatDay(day, { day: "numeric", month: "long", year: "numeric" })}</span>
-                    <span className={`shrink-0 font-bold ${grade >= 18 ? "text-done" : "text-alarm"}`}>
-                      {grade >= 18 ? `${grade}/30` : `${grade}/30 — insufficiente`}
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+      {!practiced && practice}
 
       <section className="mt-14 space-y-6 border-t-2 border-line pt-6">
         {topics.length > 0 && days > 0 && (

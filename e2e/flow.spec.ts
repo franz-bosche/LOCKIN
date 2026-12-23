@@ -501,6 +501,10 @@ test("simulazione d'esame: avvia, il timer continua dopo reload, consegna, voto 
   // Sulla pagina dell'esame compare la simulazione passata con il voto.
   await page.goto(examUrl);
   await expect(page.getByRole("link", { name: /23\/30/ })).toBeVisible();
+  // Simulazione e punti deboli stanno sopra il piano, che può essere lungo.
+  const titles = await page.getByRole("heading", { level: 2 }).allTextContents();
+  expect(titles.indexOf("Simulazione d'esame")).toBeLessThan(titles.indexOf("Il piano"));
+  await shot(page, "24-esame");
 
   // Seconda simulazione: cade la rete su salvataggio e consegna, poi si riprova senza perdere le risposte scritte.
   await page.getByRole("button", { name: "Avvia simulazione (45 min)" }).click();
