@@ -88,6 +88,8 @@ test("dall'iscrizione alla verifica superata", async ({ page }) => {
   const finish = page.getByRole("button", { name: "Ho finito, interrogami" });
   await expect(finish).toBeDisabled();
   await expect(page.getByRole("tab", { name: "Quiz" })).toHaveCount(0);
+  await expect(page.locator(".katex-display .mfrac").first()).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Merge sort" })).toBeVisible();
   await shot(page, "06-sessione");
 
   await page.getByRole("tab", { name: "Spiegami" }).click();

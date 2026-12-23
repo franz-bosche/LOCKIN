@@ -1,10 +1,10 @@
 "use client";
 
-export async function postJson<T = unknown>(url: string, body: unknown): Promise<{ data?: T; error?: string }> {
+export async function postJson<T = unknown>(url: string, body: unknown): Promise<{ data?: T; error?: string; status?: number }> {
   try {
     const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await response.json().catch(() => null);
-    if (!response.ok || !data) return { error: data?.error ?? "Il server non ha risposto. Riprova." };
+    if (!response.ok || !data) return { error: data?.error ?? "Il server non ha risposto. Riprova.", status: response.status };
     return { data };
   } catch {
     return { error: "Sei senza rete. Riprova quando torna." };

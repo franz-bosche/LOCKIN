@@ -117,6 +117,15 @@ describe("verifica", () => {
     expect(await startSession(m.userId, taskId)).toBe(id);
   });
 
+  it("se il modello di Gemini è sovraccarico il materiale arriva dalla riserva", async () => {
+    const { m, examId } = await student();
+    await saveConnection(m.userId, { provider: "google", apiKey: "AIza-satura", model: "gemini-3.5-flash" });
+    await splitAndPlan(m, examId);
+    const { id } = await toQuestions(m);
+    await verifySession(m, id, ["giusto", "giusto", "giusto"], PHOTO);
+    expect((await ownSession(m.userId, id)).session.status).toBe("superata");
+  });
+
   it("due preparazioni insieme costano una richiesta sola", async () => {
     const { m, examId } = await student();
     await splitAndPlan(m, examId);

@@ -2,20 +2,22 @@ import "server-only";
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { APICallError } from "ai";
+import { PROVIDERS } from "./providers";
 
 /**
  * AI finta per sviluppo e test: riconosce la richiesta dalle istruzioni.
  * La chiave decide il comportamento: "finita" simula le richieste esaurite, "rotta" una chiave rifiutata.
+ * "satura" simula il modello principale di Gemini sovraccarico: rispondono solo le riserve.
  * Nella verifica è giusta ogni risposta che contiene "giusto".
  */
-export function fakeModel(key: string) {
+export function fakeModel(key: string, model: string) {
   const usage = {
     inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
     outputTokens: { total: 1, text: 1, reasoning: undefined },
   };
   const finishReason = { unified: "stop" as const, raw: undefined };
   const guard = () => {
-    const statusCode = key.includes("finita") ? 429 : key.includes("rotta") ? 401 : 0;
+    const statusCode = key.includes("finita") ? 429 : key.includes("rotta") ? 401 : key.includes("satura") && model === PROVIDERS.google.model ? 503 : 0;
     if (statusCode) throw new APICallError({ message: "finta", url: "", requestBodyValues: {}, statusCode, isRetryable: false });
   };
   return new MockLanguageModelV4({
@@ -49,13 +51,13 @@ function reply(prompt: string) {
   if (prompt.includes("Prepara il materiale")) {
     return JSON.stringify({
       summary:
-        "## L'idea\n\nUn **algoritmo** è una sequenza finita di passi che trasforma un input in un output. Conta quanto lavoro fa al crescere dell'input, non quanti secondi impiega sul tuo computer.\n\n## La notazione O\n\nCon **O(n)** il lavoro cresce in proporzione ai dati. Con **O(n²)** raddoppi i dati e quadruplichi il lavoro.\n\n- La ricerca lineare è O(n)\n- La ricerca binaria è O(log n), ma vuole dati ordinati",
+        "## L'idea\n\nUn **algoritmo** è una sequenza finita di passi che trasforma un input in un output. Conta quanto lavoro fa al crescere dell'input, non quanti secondi impiega sul tuo computer.\n\n## La notazione O\n\nCon **O(n)** il lavoro cresce in proporzione ai dati. Con **O(n²)** raddoppi i dati e quadruplichi il lavoro.\n\n- La ricerca lineare è O(n)\n- La ricerca binaria è O(log n), ma vuole dati ordinati\n\n## In formule\n\n$$\nT(n) = 2T\\left(\\frac{n}{2}\\right) + n\n$$\n\n| Algoritmo | Costo |\n| --- | --- |\n| Merge sort | $O(n \\log n)$ |\n| Bubble sort | $O(n^2)$ |",
       outline: "- Algoritmo\n  - passi finiti\n  - input e output\n- Complessità\n  - caso peggiore\n  - notazione O",
       cards: Array.from({ length: 8 }, (_, i) => ({ front: `Che cosa misura la complessità? (${i + 1})`, back: "Come cresce il lavoro al crescere dell'input." })),
       questions: [
         "Spiega perché la ricerca binaria richiede dati ordinati.",
         "Che differenza c'è tra caso medio e caso peggiore?",
-        "Raddoppi l'input di un algoritmo O(n²): cosa succede?",
+        "Raddoppi l'input di un algoritmo $O(n^2)$: cosa succede?",
         "Quando conviene la ricerca lineare?",
         "Perché si ignorano le costanti nella notazione O?",
         "Fai un esempio di algoritmo O(n log n).",

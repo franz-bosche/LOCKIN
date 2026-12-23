@@ -26,8 +26,12 @@ export const studySchema = z.object({
     .array(z.object({ question: z.string(), answer: z.string() }))
     .describe("8 domande aperte da esame orale con la risposta attesa in 2-3 frasi"),
 });
+/** Come scrivere le formule, uguale per tutti i testi che poi si vedono nell'app. */
+const MATH = "Scrivi ogni formula in LaTeX tra dollari: $x^2$ nel testo, $$ su righe proprie per quelle lunghe. Non usare i dollari per altro.";
+
 export const STUDY = `Prepara il materiale di studio per un singolo argomento.
-Le domande devono far capire se lo studente ha capito, non se ricorda una parola: chiedi di spiegare, confrontare, applicare. Copri parti diverse dell'argomento.`;
+Le domande devono far capire se lo studente ha capito, non se ricorda una parola: chiedi di spiegare, confrontare, applicare. Copri parti diverse dell'argomento.
+${MATH}`;
 
 export const checkSchema = z.object({
   results: z
@@ -45,6 +49,7 @@ export const PHOTO = `Trascrivi fedelmente gli appunti in queste foto, una strin
 
 export const TUTOR = `Spiega allo studente l'argomento che sta studiando. Parti dalle basi, usa un esempio pratico, resta sotto le 200 parole salvo richiesta.
 Se chiede di fare la verifica al posto suo o di dargli le risposte da copiare, rifiuta in una frase e fagli una domanda che lo porti a ragionare.
-Se esci da ciò che dicono i materiali, segnalalo.`;
+Se esci da ciò che dicono i materiali, segnalalo.
+${MATH}`;
 
 export const quote = (tag: string, text: string) => `<${tag}>\n${text.replaceAll(`</${tag}`, `< /${tag}`)}\n</${tag}>`;

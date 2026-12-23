@@ -156,6 +156,25 @@ html:has([data-field="debito"]) {
     font-weight: 800;
     color: var(--fg);
   }
+  .reading table {
+    display: block;
+    overflow-x: auto;
+    margin: 1rem 0;
+    border-collapse: collapse;
+  }
+  .reading th,
+  .reading td {
+    padding: 0.5rem 0.75rem;
+    border: 2px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+  /* Le formule lunghe scorrono da sole, senza allargare la pagina. */
+  .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-block: 0.25rem;
+  }
   .reading pre {
     overflow-x: auto;
     background: var(--slab);

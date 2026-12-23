@@ -7,7 +7,9 @@ import * as schema from "./schema";
 const globalForDb = globalThis as unknown as { lockinPool?: Pool };
 
 function createPool() {
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
+  // pg tratta già "require" come "verify-full", ma avvisa a ogni avvio. Scriverlo per esteso tiene puliti i log.
+  const connectionString = process.env.DATABASE_URL?.replace(/([?&]sslmode=)(?:prefer|require|verify-ca)\b/, "$1verify-full");
+  const pool = new Pool({ connectionString, max: 5 });
   if (process.env.VERCEL) attachDatabasePool(pool);
   return pool;
 }

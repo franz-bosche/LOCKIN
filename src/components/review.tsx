@@ -1,6 +1,7 @@
 "use client";
 import { useState, useTransition } from "react";
 import { reviewCard } from "@/app/actions";
+import { Line } from "./reading";
 import { Button, ButtonLink, Notice } from "./ui";
 
 const GRADES = [
@@ -31,8 +32,14 @@ export function Review({ cards }: { cards: { id: string; front: string; back: st
       <h1 className="heading">{queue.length === 1 ? "L'ultima" : `${queue.length} carte`}</h1>
       <p className="mb-10 text-soft">{card.topic}</p>
       <div aria-live="polite">
-        <p className="text-3xl leading-tight font-extrabold [font-stretch:80%]">{card.front}</p>
-        {open && <p className="mt-6 border-t-2 border-line pt-6 text-xl">{card.back}</p>}
+        <p className="text-3xl leading-tight font-extrabold [font-stretch:80%]">
+          <Line text={card.front} />
+        </p>
+        {open && (
+          <p className="mt-6 border-t-2 border-line pt-6 text-xl">
+            <Line text={card.back} />
+          </p>
+        )}
       </div>
       <div className="mt-10 space-y-3">
         {!open ? (

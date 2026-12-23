@@ -91,7 +91,10 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
 
       {topics.length > 0 && (
         <section className="mt-12">
-          <h2 className="heading mb-3">Il piano</h2>
+          <h2 className="heading">Il piano</h2>
+          <p className="mb-3 text-soft">
+            {rows.filter((t) => t.done).length} di {rows.length} {rows.length === 1 ? "argomento chiuso" : "argomenti chiusi"}.
+          </p>
           {e.missingMinutes >= 30 && days > 0 && (
             <div className="mb-5">
               <Notice>

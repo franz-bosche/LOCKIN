@@ -1,5 +1,5 @@
 import type { Question } from "@/db/schema";
-import { Reading } from "./reading";
+import { Line, Reading } from "./reading";
 import { Tabs } from "./tabs";
 import { Tutor } from "./tutor";
 
@@ -9,8 +9,12 @@ export function TopicTabs({ topicId, summary, outline, cards, questions }: { top
       {items.map((c) => (
         <li key={c.key} className="border-t-2 border-line first:border-t-0">
           <details className="py-3">
-            <summary className="min-h-11 text-lg leading-snug font-semibold">{c.front}</summary>
-            <p className="mt-2">{c.back}</p>
+            <summary className="min-h-11 text-lg leading-snug font-semibold">
+              <Line text={c.front} />
+            </summary>
+            <p className="mt-2">
+              <Line text={c.back} />
+            </p>
           </details>
         </li>
       ))}

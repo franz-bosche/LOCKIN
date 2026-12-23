@@ -10,6 +10,7 @@ export function Preparer({ topics, auto = true }: { topics: { id: string; title:
   const [current, setCurrent] = useState<string | null>(null);
   const [error, setError] = useState("");
   const running = useRef(false);
+  const gone = useRef(false);
 
   async function run() {
     if (running.current) return;
@@ -17,7 +18,13 @@ export function Preparer({ topics, auto = true }: { topics: { id: string; title:
     setError("");
     for (const t of topics) {
       setCurrent(t.title);
-      const r = await postJson("/api/ai/prepara", { topicId: t.id });
+      let r = await postJson("/api/ai/prepara", { topicId: t.id });
+      // 409: lo sta già preparando un'altra pagina. Si aspetta quella, senza spendere altre richieste.
+      for (let wait = 0; r.status === 409 && wait < 60 && !gone.current; wait++) {
+        await new Promise((done) => setTimeout(done, 5000));
+        r = await postJson("/api/ai/prepara", { topicId: t.id });
+      }
+      if (gone.current) return;
       if (r.error) {
         setError(r.error);
         break;
@@ -29,6 +36,10 @@ export function Preparer({ topics, auto = true }: { topics: { id: string; title:
   }
 
   const key = topics.map((t) => t.id).join();
+  useEffect(() => {
+    gone.current = false;
+    return () => void (gone.current = true);
+  }, []);
   useEffect(() => {
     if (auto && key) void run();
     // La lista si accorcia a ogni refresh: riparte solo se compaiono argomenti nuovi e nessuno è in corso.

@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Preparer } from "@/components/preparer";
+import { Line } from "@/components/reading";
 import { Exam, Timer } from "@/components/session";
 import { StartButton } from "@/components/start-button";
 import { TopicTabs } from "@/components/topic-tabs";
@@ -75,12 +76,18 @@ export default async function SessionPage({ params }: PageProps<"/sessione/[id]"
       <ol className="mb-10">
         {(s.checks ?? []).map((c) => (
           <li key={c.question} className="border-t-2 border-line py-5">
-            <h2 className="heading mb-2">{c.question}</h2>
+            <h2 className="heading mb-2">
+              <Line text={c.question} />
+            </h2>
             <p className="mb-3 text-soft">{c.given}</p>
             <p className={`font-semibold ${c.ok ? "text-done" : "text-alarm"}`}>
-              {c.ok ? "Giusta." : "Sbagliata."} {c.note}
+              {c.ok ? "Giusta." : "Sbagliata."} <Line text={c.note} />
             </p>
-            {!c.ok && <p className="mt-2">{c.answer}</p>}
+            {!c.ok && (
+              <p className="mt-2">
+                <Line text={c.answer} />
+              </p>
+            )}
           </li>
         ))}
       </ol>

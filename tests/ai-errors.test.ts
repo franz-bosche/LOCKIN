@@ -2,7 +2,8 @@ import { APICallError, generateText } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it, vi } from "vitest";
 import { toAiError } from "@/lib/ai/errors";
-import { candidates, firstWorking } from "@/lib/ai/fallback";
+import { attemptMs, candidates, firstWorking } from "@/lib/ai/fallback";
+import { fixMath } from "@/lib/ai/text";
 import { guessProvider } from "@/lib/ai/providers";
 
 const call = (statusCode: number, responseBody = "") =>
@@ -31,12 +32,15 @@ describe("errori dell'AI", () => {
     expect(models.length).toBeGreaterThan(2);
     expect(candidates("openai", "x")).toEqual(["x"]);
 
+    // Tutti i tentativi devono stare nei 300 secondi della funzione.
+    expect(models.length * attemptMs(models)).toBeLessThan(300_000);
+
     const tried: string[] = [];
     const used = await firstWorking(models, async (m) => {
       tried.push(m);
       if (tried.length === 1) throw call(503);
     });
-    expect(used).toBe(models[1]);
+    expect(used.model).toBe(models[1]);
 
     const bad = vi.fn().mockRejectedValue(call(401));
     await expect(firstWorking(models, bad)).rejects.toMatchObject({ kind: "chiave" });
@@ -57,6 +61,15 @@ describe("errori dell'AI", () => {
     toAiError(call(400, "chiave AIzaSegreta"));
     expect(warn).toHaveBeenCalledOnce();
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/appunti privati|AIzaSegreta/);
+  });
+});
+
+describe("formule", () => {
+  it("recupera le barre perse e i delimitatori diversi", () => {
+    expect(fixMath("$\frac{1}{2} \times \beta$")).toBe("$\\frac{1}{2} \\times \\beta$");
+    expect(fixMath("vale \\(x^2\\) sempre")).toBe("vale $x^2$ sempre");
+    expect(fixMath("\\[a+b\\]")).toBe("\n\n$$\na+b\n$$\n\n");
+    expect(fixMath("a\tb, una riga\ne un'altra")).toBe("a\tb, una riga\ne un'altra");
   });
 });
 

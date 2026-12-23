@@ -11,12 +11,12 @@ import { decrypt } from "../crypto";
 import { fakeAi } from "../env";
 import { localNow } from "../time";
 import { AiError, toAiError } from "./errors";
-import { candidates, firstWorking } from "./fallback";
+import { attemptMs, candidates, firstWorking } from "./fallback";
 import { fakeModel } from "./fake";
 import type { Provider } from "./providers";
 
 function createModel(provider: Provider, apiKey: string, model: string): LanguageModel {
-  if (fakeAi) return fakeModel(apiKey);
+  if (fakeAi) return fakeModel(apiKey, model);
   switch (provider) {
     case "openrouter":
       return createOpenRouter({ apiKey, appName: "Lock In" })(model);
@@ -43,7 +43,8 @@ async function connect(userId: string) {
     .insert(aiUsage)
     .values({ userId, day, requests: 1 })
     .onConflictDoUpdate({ target: [aiUsage.userId, aiUsage.day], set: { requests: sql`${aiUsage.requests} + 1` } });
-  return { model: createModel(c.provider, key, c.model), vision: c.vision };
+  const models = candidates(c.provider, c.model);
+  return { models, create: (model: string) => createModel(c.provider, key, model), vision: c.vision };
 }
 
 const RULES = `Sei il motore di Lock In, un'app che prepara studenti universitari italiani agli esami.
@@ -57,24 +58,26 @@ export async function ask<T>(
   { instructions, prompt, images = [], schema }: { instructions: string; prompt: string; images?: Image[]; schema: z.ZodType<T> },
 ): Promise<T> {
   try {
-    const { model, vision } = await connect(userId);
-    const { output } = await generateText({
-      model,
-      instructions: `${RULES}\n\n${instructions}`,
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "text", text: prompt },
-            ...(vision ? images : []).map((i) => ({ type: "file" as const, mediaType: i.mediaType, data: i.base64 })),
-          ],
-        },
-      ],
-      output: Output.object({ schema }),
-      maxRetries: 1,
-      timeout: 240_000,
-    });
-    return output as T;
+    const { models, create, vision } = await connect(userId);
+    const { result } = await firstWorking(models, (model) =>
+      generateText({
+        model: create(model),
+        instructions: `${RULES}\n\n${instructions}`,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: prompt },
+              ...(vision ? images : []).map((i) => ({ type: "file" as const, mediaType: i.mediaType, data: i.base64 })),
+            ],
+          },
+        ],
+        output: Output.object({ schema }),
+        maxRetries: 1,
+        timeout: attemptMs(models),
+      }),
+    );
+    return result.output as T;
   } catch (error) {
     throw toAiError(error);
   }
@@ -83,24 +86,28 @@ export async function ask<T>(
 /** Flusso di testo per la chat. Il primo pezzo viene atteso, così un errore arriva come errore e non come risposta vuota. */
 export async function talk(userId: string, instructions: string, messages: ModelMessage[]): Promise<ReadableStream<Uint8Array>> {
   try {
-    const { model } = await connect(userId);
-    let failure: unknown;
-    const { textStream } = streamText({
-      model,
-      instructions: `${RULES}\n\n${instructions}`,
-      messages,
-      maxRetries: 1,
-      timeout: 240_000,
-      onError: ({ error }) => {
-        failure = error;
-      },
+    const { models, create } = await connect(userId);
+    const { result } = await firstWorking(models, async (model) => {
+      let failure: unknown;
+      const { textStream } = streamText({
+        model: create(model),
+        instructions: `${RULES}\n\n${instructions}`,
+        messages,
+        maxRetries: 1,
+        timeout: attemptMs(models),
+        onError: ({ error }) => {
+          failure = error;
+        },
+      });
+      const reader = textStream.getReader();
+      const first = await reader.read();
+      if (first.done) throw failure ?? new AiError("formato");
+      return { reader, first: first.value };
     });
-    const reader = textStream.getReader();
-    const first = await reader.read();
-    if (first.done) throw failure ?? new AiError("formato");
+    const { reader, first } = result;
     const encoder = new TextEncoder();
     return new ReadableStream({
-      start: (c) => c.enqueue(encoder.encode(first.value)),
+      start: (c) => c.enqueue(encoder.encode(first)),
       async pull(c) {
         const { done, value } = await reader.read();
         if (done) c.close();
@@ -116,7 +123,8 @@ export async function talk(userId: string, instructions: string, messages: Model
 /** Una richiesta minima per capire se la chiave funziona, prima di salvarla. Restituisce il modello che ha risposto. */
 export async function testKey(provider: Provider, apiKey: string, model: string): Promise<string> {
   const models = candidates(provider, model);
-  return firstWorking(models, (m) =>
+  const { model: working } = await firstWorking(models, (m) =>
     generateText({ model: createModel(provider, apiKey, m), prompt: "Rispondi solo: ok", maxRetries: 0, timeout: models.length > 1 ? 25_000 : 60_000 }),
   );
+  return working;
 }

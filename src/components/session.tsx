@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { endTimer, toggleTimer } from "@/app/actions";
 import { postJson, shrinkPhoto } from "@/lib/client";
+import { Line } from "./reading";
 import { Button, Notice } from "./ui";
 
 const clock = (s: number) => {
@@ -53,7 +54,9 @@ export function Timer({ sessionId, seconds, running, required, ready }: { sessio
           ? "Fermo. Il tempo non conta finché non riprendi."
           : missing
             ? `Ancora ${missing >= 60 ? `${Math.ceil(missing / 60)} min` : `${missing} secondi`} prima della verifica. Niente altre app.`
-            : "Il minimo è fatto. Continua finché serve, poi verifica."}
+            : !ready
+              ? "Il minimo è fatto, ma le domande non sono pronte. Prepara il materiale qui sotto."
+              : "Il minimo è fatto. Continua finché serve, poi verifica."}
       </p>
       <div className="space-y-3">
         <Button disabled={missing > 0 || !ready || pending} onClick={() => run(() => endTimer(sessionId))}>
@@ -119,7 +122,9 @@ export function Exam({ sessionId, questions }: { sessionId: string; questions: s
       </div>
       {questions.map((q, i) => (
         <label key={q} className="block">
-          <span className="heading mb-3 block">{q}</span>
+          <span className="heading mb-3 block">
+            <Line text={q} />
+          </span>
           <textarea className="field" rows={4} required maxLength={3000} value={answers[i]} onChange={(e) => write(i, e.target.value)} />
         </label>
       ))}
