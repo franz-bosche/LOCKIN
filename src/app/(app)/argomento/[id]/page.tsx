@@ -2,11 +2,14 @@ import { and, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { markTopicKnown, unmarkTopicKnown } from "@/app/actions";
+import { ActionButton } from "@/components/action-button";
 import { Preparer } from "@/components/preparer";
 import { StartButton } from "@/components/start-button";
 import { TopicTabs } from "@/components/topic-tabs";
 import { ButtonLink, Page } from "@/components/ui";
 import { aiConnection, db, exam, flashcard, material, task, topic } from "@/db";
+import { isTopicClosed } from "@/lib/progress";
 import { formatDay, formatMinutes } from "@/lib/time";
 import { requireMember } from "@/lib/user";
 
@@ -32,6 +35,7 @@ export default async function TopicPage({ params }: PageProps<"/argomento/[id]">
   const next = tasks.find((x) => x.status === "da_fare" || x.status === "sospeso");
   // Le domande sono quelle della verifica: si vedono solo dopo averla superata.
   const passed = tasks.some((x) => x.status === "fatto");
+  const closed = isTopicClosed(tasks, t.known);
 
   return (
     <Page>
@@ -45,9 +49,32 @@ export default async function TopicPage({ params }: PageProps<"/argomento/[id]">
         {source?.name}, {t.source.from === t.source.to ? `pagina ${t.source.from}` : `pagine ${t.source.from}-${t.source.to}`}. {formatMinutes(t.minutes)} di studio.
       </p>
       {next && e.date > today && (
-        <div className="mb-10">
+        <div className="mb-8">
           <StartButton taskId={next.id} label={next.status === "sospeso" ? "Riprova la verifica" : next.day > today ? "Inizia in anticipo" : "Inizia la sessione"} />
           {next.day > today && <p className="mt-2 text-soft">In programma {formatDay(next.day)}.</p>}
+        </div>
+      )}
+      {e.date > today && (t.known || !closed) && (
+        <div className="mb-10 border-t-2 border-line pt-4">
+          {t.known ? (
+            <>
+              <p className="mb-3 text-soft">
+                Segnato come &ldquo;Lo sai già&rdquo;: esce dallo studio da domani e resta nei ripassi. Quello che è in programma oggi resta da fare.
+              </p>
+              <ActionButton kind="secondary" action={unmarkTopicKnown.bind(null, id)}>
+                Annulla &ldquo;Lo so già&rdquo;
+              </ActionButton>
+            </>
+          ) : (
+            <>
+              <p className="mb-3 text-soft">
+                Esce dallo studio da domani, resta nei ripassi e il piano si ricalcola. Quello che è in programma oggi resta da fare.
+              </p>
+              <ActionButton kind="secondary" action={markTopicKnown.bind(null, id)}>
+                Lo so già
+              </ActionButton>
+            </>
+          )}
         </div>
       )}
       {t.summary && t.outline !== null ? (

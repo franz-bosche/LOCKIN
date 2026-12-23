@@ -11,6 +11,7 @@ import { ButtonLink, DaysLeft, Notice, Page } from "@/components/ui";
 import { MakePlan, Uploader } from "@/components/uploader";
 import { aiConnection, db, exam, material, task, topic } from "@/db";
 import { missingPages, size } from "@/lib/coverage";
+import { isTopicClosed } from "@/lib/progress";
 import { weakSpotsForExam } from "@/lib/study";
 import { addDays, daysBetween, formatDay, formatMinutes } from "@/lib/time";
 import { requireMember } from "@/lib/user";
@@ -30,12 +31,12 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
       .where(eq(material.examId, id))
       .orderBy(asc(material.createdAt)),
     db
-      .select({ id: topic.id, title: topic.title, minutes: topic.minutes, source: topic.source, prepared: sql<boolean>`${topic.questions} is not null` })
+      .select({ id: topic.id, title: topic.title, minutes: topic.minutes, source: topic.source, known: topic.known, prepared: sql<boolean>`${topic.questions} is not null` })
       .from(topic)
       .where(eq(topic.examId, id))
       .orderBy(asc(topic.position)),
     db
-      .select({ id: task.id, topicId: task.topicId, day: task.day, kind: task.kind, status: task.status, minutes: task.minutes, part: task.part, parts: task.parts })
+      .select({ id: task.id, topicId: task.topicId, day: task.day, kind: task.kind, status: task.status, minutes: task.minutes, part: task.part, parts: task.parts, share: task.share })
       .from(task)
       .where(eq(task.examId, id))
       .orderBy(asc(task.day), asc(task.sort)),
@@ -49,9 +50,9 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
   const fresh = materials.filter((m) => !planned.has(m.id));
   const rows = topics.map((t) => {
     const mine = tasks.filter((x) => x.topicId === t.id);
-    const study = mine.filter((x) => x.kind === "studio");
-    return { ...t, done: study.length > 0 && study.every((x) => x.status === "fatto"), planned: mine.some((x) => x.status !== "perso") };
+    return { ...t, done: isTopicClosed(mine, t.known), planned: mine.some((x) => x.status !== "perso") };
   });
+  const knownCount = rows.filter((t) => t.known).length;
   const titles = new Map(topics.map((t) => [t.id, t.title]));
   const visible = tasks.filter((x) => x.status !== "perso" && x.day >= today);
   const agenda = [...new Set(visible.map((x) => x.day))].map((day) => ({ day, items: visible.filter((x) => x.day === day) }));
@@ -109,7 +110,8 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
         <section className="mt-12">
           <h2 className="heading">Il piano</h2>
           <p className="mb-3 text-soft">
-            {rows.filter((t) => t.done).length} di {rows.length} {rows.length === 1 ? "argomento chiuso" : "argomenti chiusi"}.
+            {rows.filter((t) => t.done).length} di {rows.length} {rows.length === 1 ? "argomento chiuso" : "argomenti chiusi"}
+            {knownCount > 0 ? `, ${knownCount} ${knownCount === 1 ? "lo sai già" : "li sai già"}` : ""}.
           </p>
           {e.missingMinutes >= 30 && days > 0 && (
             <div className="mb-5">
@@ -126,7 +128,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
           )}
           {connection && (
             <div className="mb-5">
-              <Preparer topics={rows.filter((t) => !t.prepared && !t.done).slice(0, 2)} />
+              <Preparer topics={rows.filter((t) => !t.prepared && !t.done && !t.known).slice(0, 2)} />
             </div>
           )}
           <ol>
@@ -202,7 +204,9 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
                 <li key={t.id} className="border-t-2 border-line">
                   <Link href={`/argomento/${t.id}`} className="flex min-h-11 items-baseline justify-between gap-4 py-3">
                     <span className={`min-w-0 leading-snug font-semibold ${t.done ? "text-done" : ""}`}>{t.title}</span>
-                    <span className="shrink-0 text-base text-soft">{t.done ? "Chiuso" : t.planned ? `pagine ${t.source.from}-${t.source.to}` : "Non in piano"}</span>
+                    <span className="shrink-0 text-base text-soft">
+                      {t.known ? "Lo sai già" : t.done ? "Chiuso" : t.planned ? `pagine ${t.source.from}-${t.source.to}` : "Non in piano"}
+                    </span>
                   </Link>
                 </li>
               ))}

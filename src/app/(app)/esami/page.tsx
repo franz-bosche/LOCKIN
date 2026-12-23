@@ -1,8 +1,7 @@
-import { count, desc, eq, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ButtonLink, Page } from "@/components/ui";
-import { db, exam, task } from "@/db";
+import { examSummaries } from "@/lib/study";
 import { daysBetween, formatDay } from "@/lib/time";
 import { requireMember } from "@/lib/user";
 
@@ -10,13 +9,7 @@ export const metadata: Metadata = { title: "Esami" };
 
 export default async function Exams() {
   const { user, today } = await requireMember();
-  const rows = await db
-    .select({ id: exam.id, name: exam.name, date: exam.date, total: count(task.id), done: sql<number>`count(*) filter (where ${task.status} = 'fatto')::int` })
-    .from(exam)
-    .leftJoin(task, eq(task.examId, exam.id))
-    .where(eq(exam.userId, user.id))
-    .groupBy(exam.id)
-    .orderBy(desc(exam.date));
+  const rows = await examSummaries(user.id);
   const ahead = rows.filter((r) => r.date >= today).reverse();
   const past = rows.filter((r) => r.date < today);
 

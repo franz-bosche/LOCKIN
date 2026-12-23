@@ -1,0 +1,1 @@
+ALTER TABLE "topic" ADD COLUMN "known" boolean DEFAULT false NOT NULL;

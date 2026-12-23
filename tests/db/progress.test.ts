@@ -76,6 +76,6 @@ describe("progressFor", () => {
     const pA = await progressFor(a, today, "Europe/Rome", now);
     expect(pA.calendar.find((d) => d.day === yesterday)!.state).toBe("tenuto");
     expect(pA.weekly.at(-1)!.minutes).toBe(40);
-    expect(pA.exams).toEqual([{ id: examA!.id, name: "Fisica", date: addDays(today, 25), closedTopics: 1, totalTopics: 2 }]);
+    expect(pA.exams).toEqual([{ id: examA!.id, name: "Fisica", date: addDays(today, 25), closedTopics: 1, knownTopics: 0, totalTopics: 2 }]);
   });
 });

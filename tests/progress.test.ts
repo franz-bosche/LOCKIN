@@ -61,7 +61,23 @@ describe("buildExamProgress", () => {
     ];
 
     expect(buildExamProgress(exams, topics, tasks)).toEqual([
-      { id: "e1", name: "Analisi", date: "2027-06-01", closedTopics: 2, totalTopics: 5 },
+      { id: "e1", name: "Analisi", date: "2027-06-01", closedTopics: 2, knownTopics: 0, totalTopics: 5 },
+    ]);
+  });
+
+  it("un argomento known non è contato tra i chiusi con verifica ma in knownTopics", () => {
+    const exams = [{ id: "e1", name: "Analisi", date: "2027-06-01" }];
+    const topics = [
+      { id: "t1", examId: "e1", known: true },
+      { id: "t2", examId: "e1", known: false },
+    ];
+    const tasks = [
+      { topicId: "t1", kind: "studio" as const, status: "fatto" as const, share: 1 },
+      { topicId: "t2", kind: "studio" as const, status: "fatto" as const, share: 1 },
+    ];
+
+    expect(buildExamProgress(exams, topics, tasks)).toEqual([
+      { id: "e1", name: "Analisi", date: "2027-06-01", closedTopics: 1, knownTopics: 1, totalTopics: 2 },
     ]);
   });
 });

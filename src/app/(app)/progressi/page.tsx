@@ -158,6 +158,7 @@ export default async function ProgressPage() {
                   <p className="mt-1 text-sm text-soft">
                     Esame il {formatDay(e.date, { day: "numeric", month: "long" })}
                     {e.totalTopics > 0 ? ` · ${pct}% chiuso` : " · piano non ancora creato"}
+                    {e.knownTopics > 0 ? ` · ${e.knownTopics} ${e.knownTopics === 1 ? "lo sai già" : "li sai già"}` : ""}
                   </p>
                   <div
                     role="progressbar"
