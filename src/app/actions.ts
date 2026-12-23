@@ -152,6 +152,7 @@ export async function moveExam(examId: string, date: string): Promise<Result> {
     await ownExam(m.userId, examId);
     const next = day.parse(date);
     if (next <= m.today) throw new UserError("L'esame deve essere almeno domani.");
+    if (next > addDays(m.today, 730)) throw new UserError("La data è troppo lontana.");
     await db.update(exam).set({ date: next }).where(eq(exam.id, examId));
     await replan(m, examId);
     revalidatePath("/", "layout");
