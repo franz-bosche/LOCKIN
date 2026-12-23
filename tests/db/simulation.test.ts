@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { aiUsage, db, dayLog, exam, examSimulation, material, profile, studySession, task, topic, user } from "@/db";
 import { saveConnection } from "@/lib/ai/connection";
@@ -63,7 +63,7 @@ describe("simulazione d'esame (DB)", () => {
     const { userId, examId } = await setupReadyExam();
     const simId = await startSimulation(userId, examId);
     const [usageBefore] = await db.select().from(aiUsage).where(eq(aiUsage.userId, userId));
-    const tasksBefore = await db.select().from(task).where(eq(task.userId, userId));
+    const tasksBefore = await db.select().from(task).where(eq(task.userId, userId)).orderBy(asc(task.id));
 
     const answers = ["giusto 1", "giusto 2", "giusto 3", "giusto 4", "parziale 5", "boh 6"];
     await Promise.all([db.execute(sql`select pg_sleep(0.05)`), db.execute(sql`select pg_sleep(0.05)`)]);
@@ -80,7 +80,7 @@ describe("simulazione d'esame (DB)", () => {
     // Nessun effetto su serie, task, day_log, study_session o punti deboli.
     const [p] = await db.select().from(profile).where(eq(profile.userId, userId));
     expect(p!.streak).toBe(3);
-    expect(await db.select().from(task).where(eq(task.userId, userId))).toEqual(tasksBefore);
+    expect(await db.select().from(task).where(eq(task.userId, userId)).orderBy(asc(task.id))).toEqual(tasksBefore);
     expect(await db.select().from(dayLog).where(eq(dayLog.userId, userId))).toHaveLength(0);
     expect(await db.select().from(studySession).where(eq(studySession.userId, userId))).toHaveLength(0);
     expect((await weakSpotsForExam(userId, examId)).hasChecks).toBe(false);

@@ -1,10 +1,12 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { memo, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { endTimer, toggleTimer } from "@/app/actions";
 import { postJson, shrinkPhoto } from "@/lib/client";
 import { Line } from "./reading";
 import { Button, Notice } from "./ui";
+
+const MemoLine = memo(Line);
 
 const clock = (s: number) => {
   const h = Math.floor(s / 3600);
@@ -123,7 +125,7 @@ export function Exam({ sessionId, questions }: { sessionId: string; questions: s
       {questions.map((q, i) => (
         <label key={`${i}-${q}`} className="block">
           <span className="heading mb-3 block">
-            <Line text={q} />
+            <MemoLine text={q} />
           </span>
           <textarea className="field" rows={4} required maxLength={3000} value={answers[i]} onChange={(e) => write(i, e.target.value)} />
         </label>

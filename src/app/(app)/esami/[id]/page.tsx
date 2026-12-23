@@ -43,17 +43,29 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
       .where(eq(task.examId, id))
       .orderBy(asc(task.day), asc(task.sort)),
     db.select({ provider: aiConnection.provider }).from(aiConnection).where(eq(aiConnection.userId, user.id)),
-    weakSpotsForExam(user.id, id),
-    simulationSummaryForExam(user.id, id),
+    weakSpotsForExam(user.id, id, { verified: true }),
+    simulationSummaryForExam(user.id, id, { verified: true }),
     studyOverview({ userId: user.id, today, weekly: profile.weekly }),
   ]);
   const totalMistakes = weak.topics.reduce((sum, tp) => sum + tp.mistakes.length, 0);
 
   const days = daysBetween(today, e.date);
-  const planned = new Set(topics.map((t) => t.source.materialId));
+  const sourcesByMaterial = new Map<string, (typeof topics)[number]["source"][]>();
+  for (const t of topics) {
+    const list = sourcesByMaterial.get(t.source.materialId);
+    if (list) list.push(t.source);
+    else sourcesByMaterial.set(t.source.materialId, [t.source]);
+  }
+  const planned = new Set(sourcesByMaterial.keys());
   const fresh = materials.filter((m) => !planned.has(m.id));
+  const tasksByTopic = new Map<string, typeof tasks>();
+  for (const x of tasks) {
+    const list = tasksByTopic.get(x.topicId);
+    if (list) list.push(x);
+    else tasksByTopic.set(x.topicId, [x]);
+  }
   const rows = topics.map((t) => {
-    const mine = tasks.filter((x) => x.topicId === t.id);
+    const mine = tasksByTopic.get(t.id) ?? [];
     return { ...t, done: isTopicClosed(mine, t.known), planned: mine.some((x) => x.status !== "perso") };
   });
   const knownCount = rows.filter((t) => t.known).length;
@@ -65,11 +77,17 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
   const sharedIds = new Set(overview.days.filter((d) => d.day > today && d.parts.some((p) => p.examId === id)).flatMap((d) => d.parts.map((p) => p.examId)));
   const sharedWith = overview.exams.filter((x) => x.id !== id && sharedIds.has(x.id)).map((x) => x.name);
   const focusFrom = overview.exams.length > 1 ? overview.exams.find((x) => x.id === id)?.focusFrom : null;
-  const agenda = [...new Set(visible.map((x) => x.day))].map((day) => ({ day, items: visible.filter((x) => x.day === day) }));
+  const agendaByDay = new Map<string, typeof visible>();
+  for (const x of visible) {
+    const list = agendaByDay.get(x.day);
+    if (list) list.push(x);
+    else agendaByDay.set(x.day, [x]);
+  }
+  const agenda = [...agendaByDay.entries()].map(([day, items]) => ({ day, items }));
   // Solo dei materiali già nel piano: quelli nuovi hanno il loro bottone.
   const left = materials
     .filter((m) => planned.has(m.id))
-    .flatMap((m) => missingPages(m.pages, topics.filter((t) => t.source.materialId === m.id).map((t) => t.source)))
+    .flatMap((m) => missingPages(m.pages, sourcesByMaterial.get(m.id) ?? []))
     .reduce((n, r) => n + size(r), 0);
 
   // Appena c'è qualcosa da vedere sta sopra il piano, che può essere lungo; prima sarebbe solo d'ingombro.

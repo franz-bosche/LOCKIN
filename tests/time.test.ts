@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, daysBetween, formatMinutes, isDay, localDateTimeToUtc, localNow, weekday } from "@/lib/time";
+import { addDays, daysBetween, formatDay, formatMinutes, isDay, localDateTimeToUtc, localNow, weekday } from "@/lib/time";
 
 describe("tempo", () => {
   it("usa il giorno locale, non quello UTC", () => {
@@ -25,6 +25,12 @@ describe("tempo", () => {
     expect(formatMinutes(45)).toBe("45 min");
     expect(formatMinutes(120)).toBe("2 h");
     expect(formatMinutes(95)).toBe("1 h 35 min");
+  });
+  it("formatta le date in italiano con opzioni diverse", () => {
+    expect(formatDay("2027-01-05")).toBe("martedì 5 gennaio");
+    expect(formatDay("2027-01-05", { day: "numeric", month: "long", year: "numeric" })).toBe("5 gennaio 2027");
+    expect(formatDay("2027-01-05", { weekday: "short", day: "numeric" })).toBe("mar 5");
+    expect(formatDay("2027-01-05")).toBe("martedì 5 gennaio");
   });
   it("converte giorno e orario locale in UTC gestendo inverno, estate, cambio d'ora, fusi a ovest e orari inesistenti", () => {
     // Roma inverno (UTC+1) ed estate (UTC+2)

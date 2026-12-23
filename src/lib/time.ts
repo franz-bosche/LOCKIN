@@ -81,8 +81,24 @@ export function localDateTimeToUtc(day: Day, hhmm: string, tz: string): Date {
   return new Date(candidate);
 }
 
-export function formatDay(day: Day, options: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long" }) {
-  return new Intl.DateTimeFormat("it-IT", { ...options, timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+const DEFAULT_DAY_OPTIONS: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long" };
+const dayFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function dayFormatter(options: Intl.DateTimeFormatOptions) {
+  const key = Object.keys(options)
+    .sort()
+    .map((k) => `${k}:${String(options[k as keyof Intl.DateTimeFormatOptions])}`)
+    .join("|");
+  let f = dayFormatters.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat("it-IT", { ...options, timeZone: "UTC" });
+    dayFormatters.set(key, f);
+  }
+  return f;
+}
+
+export function formatDay(day: Day, options: Intl.DateTimeFormatOptions = DEFAULT_DAY_OPTIONS) {
+  return dayFormatter(options).format(new Date(`${day}T00:00:00Z`));
 }
 
 export function formatMinutes(min: number) {

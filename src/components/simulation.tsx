@@ -1,9 +1,11 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { postJson } from "@/lib/client";
 import { Line } from "./reading";
 import { Button, Notice } from "./ui";
+
+const MemoLine = memo(Line);
 
 type ClientQuestion = {
   topicId: string;
@@ -157,7 +159,7 @@ export function SimulationRunner({
             Domanda {i + 1} di {questions.length} · {q.topicTitle}
           </p>
           <label htmlFor={`sim-q-${i}`} className="mt-2 mb-3 block text-lg font-semibold">
-            <Line text={q.question} />
+            <MemoLine text={q.question} />
           </label>
           <textarea
             id={`sim-q-${i}`}

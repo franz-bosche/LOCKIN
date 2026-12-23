@@ -11,28 +11,33 @@ export function Preparer({ topics, auto = true }: { topics: { id: string; title:
   const [error, setError] = useState("");
   const running = useRef(false);
   const gone = useRef(false);
+  const seen = useRef(new Set<string>());
 
-  async function run() {
-    if (running.current) return;
+  async function run(batch = topics) {
+    if (running.current || !batch.length) return;
     running.current = true;
     setError("");
-    for (const t of topics) {
-      setCurrent(t.title);
-      let r = await postJson("/api/ai/prepara", { topicId: t.id });
-      // 409: lo sta già preparando un'altra pagina. Si aspetta quella, senza spendere altre richieste.
-      for (let wait = 0; r.status === 409 && wait < 60 && !gone.current; wait++) {
-        await new Promise((done) => setTimeout(done, 5000));
-        r = await postJson("/api/ai/prepara", { topicId: t.id });
+    for (const t of batch) seen.current.add(t.id);
+    try {
+      for (const t of batch) {
+        setCurrent(t.title);
+        let r = await postJson("/api/ai/prepara", { topicId: t.id });
+        // 409: lo sta già preparando un'altra pagina. Si aspetta quella, senza spendere altre richieste.
+        for (let wait = 0; r.status === 409 && wait < 60 && !gone.current; wait++) {
+          await new Promise((done) => setTimeout(done, 5000));
+          r = await postJson("/api/ai/prepara", { topicId: t.id });
+        }
+        if (gone.current) return;
+        if (r.error) {
+          setError(r.error);
+          break;
+        }
+        router.refresh();
       }
-      if (gone.current) return;
-      if (r.error) {
-        setError(r.error);
-        break;
-      }
-      router.refresh();
+    } finally {
+      running.current = false;
+      if (!gone.current) setCurrent(null);
     }
-    setCurrent(null);
-    running.current = false;
   }
 
   const key = topics.map((t) => t.id).join();
@@ -41,10 +46,12 @@ export function Preparer({ topics, auto = true }: { topics: { id: string; title:
     return () => void (gone.current = true);
   }, []);
   useEffect(() => {
-    if (auto && key) void run();
+    if (!auto || !key || running.current) return;
+    const fresh = topics.filter((t) => !seen.current.has(t.id));
+    if (fresh.length) void run(fresh);
     // La lista si accorcia a ogni refresh: riparte solo se compaiono argomenti nuovi e nessuno è in corso.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [auto, key]);
 
   if (current)
     return (
@@ -57,7 +64,7 @@ export function Preparer({ topics, auto = true }: { topics: { id: string; title:
     <div className="space-y-3">
       <Notice>{error}</Notice>
       {(error || !auto) && (
-        <Button kind="secondary" onClick={run}>
+        <Button kind="secondary" onClick={() => void run(topics)}>
           {error ? "Riprova a preparare" : "Prepara il materiale"}
         </Button>
       )}

@@ -45,8 +45,8 @@ export async function ownSimulation(userId: string, simulationId: string) {
   return row;
 }
 
-export async function simulationSummaryForExam(userId: string, examId: string) {
-  await ownExam(userId, examId);
+export async function simulationSummaryForExam(userId: string, examId: string, opts?: { verified?: boolean }) {
+  if (!opts?.verified) await ownExam(userId, examId);
   const [topics, sims] = await Promise.all([
     db
       .select({ questions: topic.questions })
@@ -98,10 +98,16 @@ export async function startSimulation(userId: string, examId: string): Promise<s
   ]);
 
   const used = new Set(pastSims.flatMap((s) => s.questions.map((q) => q.question.trim())));
+  const tasksByTopic = new Map<string, typeof tasks>();
+  for (const x of tasks) {
+    const list = tasksByTopic.get(x.topicId);
+    if (list) list.push(x);
+    else tasksByTopic.set(x.topicId, [x]);
+  }
   const pools = topics
     .filter((t) => (t.questions?.length ?? 0) > 0)
     .map((t) => {
-      const mine = tasks.filter((x) => x.topicId === t.id);
+      const mine = tasksByTopic.get(t.id) ?? [];
       return {
         id: t.id,
         title: t.title,
