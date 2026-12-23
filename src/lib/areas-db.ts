@@ -1,13 +1,13 @@
 import "server-only";
-import { and, desc, eq, gte, isNotNull } from "drizzle-orm";
-import { activity, area, db, pause, type AreaKind } from "@/db";
-import { areaToday, closeArea } from "./areas";
+import { and, asc, desc, eq, gte, isNotNull, lt, lte } from "drizzle-orm";
+import { activity, area, db, exam, pause, type AreaKind } from "@/db";
+import { areaToday, closeArea, EXAM_WINDOW, shortMinutes, shortSets } from "./areas";
 import { MAX_SETS, missingSets, nextWorkout, startLog, type LoggedSet, type PastWorkout, type Workout } from "./gym";
 import { UserError } from "./errors";
 import { requiredSeconds } from "./streak";
 import { elapsedSeconds } from "./study";
 import { stopStudyTimers } from "./timers";
-import type { Day } from "./time";
+import { addDays, daysBetween, type Day } from "./time";
 
 /** Un allenamento iniziato la sera può finire dopo mezzanotte: per qualche ora il suo giorno resta aperto. */
 const LATE_FINISH = 6 * 3600_000;
@@ -23,8 +23,28 @@ export async function loadArea(userId: string, kind: AreaKind, today: Day, now =
     .from(activity)
     .where(and(eq(activity.userId, userId), eq(activity.kind, kind), gte(activity.day, a.openFrom < today ? a.openFrom : today)));
   const late = rows.find((r) => r.day < today && r.status === "attiva") ?? null;
-  const next = nextWorkout(a.sheet, a.sheet ? await lastWorkout(db, userId, kind) : null);
-  return { ...a, next, state: areaToday(a, today), activity: rows.find((r) => r.day === today) ?? null, late };
+  const [next, near] = await Promise.all([a.sheet ? lastWorkout(db, userId, kind).then((last) => nextWorkout(a.sheet, last)) : null, nearExam(db, userId, today)]);
+  const state = areaToday(a, today);
+  return {
+    ...a,
+    next,
+    /** L'esame per cui gli allenamenti sono più corti, se ce n'è uno vicino. */
+    near,
+    todayMinutes: near ? shortMinutes(a.minutes) : a.minutes,
+    state: near?.daysLeft === 0 && state !== "riposo" ? ("esame" as const) : state,
+    activity: rows.find((r) => r.day === today) ?? null,
+    late,
+  };
+}
+
+async function nearExam(tx: Pick<typeof db, "select">, userId: string, today: Day) {
+  const [e] = await tx
+    .select({ name: exam.name, date: exam.date })
+    .from(exam)
+    .where(and(eq(exam.userId, userId), gte(exam.date, today), lte(exam.date, addDays(today, EXAM_WINDOW))))
+    .orderBy(asc(exam.date))
+    .limit(1);
+  return e ? { name: e.name, daysLeft: daysBetween(today, e.date) } : null;
 }
 
 async function lastWorkout(tx: Pick<typeof db, "select">, userId: string, kind: AreaKind) {
@@ -83,7 +103,10 @@ async function closeDays(userId: string, kind: AreaKind, today: Day, now: Date) 
     if (!a || a.openFrom >= today) return a;
     const rows = await tx.select().from(activity).where(and(eq(activity.userId, userId), eq(activity.kind, kind), gte(activity.day, a.openFrom)));
     const live = rows.find((r) => r.status === "attiva" && r.day < today && now.getTime() - r.startedAt.getTime() < LATE_FINISH);
-    const pauses = await tx.select().from(pause).where(eq(pause.userId, userId));
+    const pauses = await tx.select({ from: pause.from, to: pause.to }).from(pause).where(eq(pause.userId, userId));
+    // Il giorno dell'esame nessuno deve allenarsi: vale come una pausa.
+    const exams = await tx.select({ date: exam.date }).from(exam).where(and(eq(exam.userId, userId), gte(exam.date, a.openFrom), lt(exam.date, today)));
+    pauses.push(...exams.map((e) => ({ from: e.date, to: e.date })));
     const { missed, ...next } = closeArea({ ...a, today: live?.day ?? today, done: rows.filter((r) => r.status === "fatto").map((r) => r.day), pauses });
     if (missed.length)
       await tx
@@ -115,10 +138,11 @@ export async function startActivity(userId: string, kind: AreaKind, today: Day) 
     if (areaToday(a, today) === "riposo") throw new UserError("Oggi è riposo. Serve anche quello.");
     await stopStudyTimers(tx, userId);
     if (a.openFrom > today) await tx.update(area).set({ openFrom: today }).where(own);
+    const near = await nearExam(tx, userId, today);
     const workout = nextWorkout(a.sheet, a.sheet ? await lastWorkout(tx, userId, kind) : null);
     const [created] = await tx
       .insert(activity)
-      .values({ userId, kind, day: today, minutes: a.minutes, runningSince: new Date(), ...(workout && { workout: workout.name, log: startLog(workout) }) })
+      .values({ userId, kind, day: today, minutes: near ? shortMinutes(a.minutes) : a.minutes, runningSince: new Date(), ...(workout && { workout: workout.name, log: startLog(near ? { ...workout, exercises: shortSets(workout.exercises) } : workout) }) })
       .returning({ id: activity.id });
     return created!.id;
   });

@@ -1,6 +1,7 @@
 import "server-only";
 import { and, eq, gt, gte, lte } from "drizzle-orm";
-import { db, dayLog, exam, notification, pause, profile, studySession, user } from "@/db";
+import { activity, db, dayLog, exam, notification, pause, profile, studySession, user } from "@/db";
+import { loadArea } from "../areas-db";
 import { closeUserDays } from "../days";
 import { baseUrl, emailEnabled } from "../env";
 import { isEarly } from "../streak";
@@ -8,7 +9,7 @@ import { tasksForToday } from "../study";
 import { addDays, localNow } from "../time";
 import { reminderFooter, sendMail } from "./email";
 import { pushTo } from "./push";
-import { reminderFor, reminderSubject, type Reminder } from "./reminders";
+import { remindersFor, reminderSubject, type Reminder } from "./reminders";
 
 type Row = { profile: typeof profile.$inferSelect; email: string };
 export type Deliver = (row: Row, reminder: Reminder, day: string) => Promise<void>;
@@ -31,7 +32,7 @@ async function remind(row: Row, now: Date, send: Deliver) {
   const { day, minutes } = localNow(now, timeZone);
   const p = row.profile.openFrom < day ? ((await closeUserDays(userId, day)) ?? row.profile) : row.profile;
 
-  const [tasks, pauses, sessions, yesterday, exams] = await Promise.all([
+  const [tasks, pauses, sessions, yesterday, exams, gym, [gymYesterday]] = await Promise.all([
     tasksForToday(userId, day),
     db.select({ id: pause.id }).from(pause).where(and(eq(pause.userId, userId), lte(pause.from, day), gte(pause.to, day))),
     db
@@ -40,9 +41,15 @@ async function remind(row: Row, now: Date, send: Deliver) {
       .where(and(eq(studySession.userId, userId), gte(studySession.startedAt, new Date(now.getTime() - 25 * 3600_000)))),
     db.select({ outcome: dayLog.outcome }).from(dayLog).where(and(eq(dayLog.userId, userId), eq(dayLog.day, addDays(day, -1)))),
     db.select({ name: exam.name }).from(exam).where(and(eq(exam.userId, userId), eq(exam.date, day))),
+    loadArea(userId, "palestra", day, now),
+    db
+      .select({ status: activity.status })
+      .from(activity)
+      .where(and(eq(activity.userId, userId), eq(activity.kind, "palestra"), eq(activity.day, addDays(day, -1)))),
   ]);
 
-  const reminder = reminderFor({
+  const gymDue = gym && (gym.state === "previsto" || gym.state === "recupero") && gym.activity?.status !== "fatto";
+  const reminders = remindersFor({
     day,
     minutes,
     mainTime: p.mainTime,
@@ -51,14 +58,18 @@ async function remind(row: Row, now: Date, send: Deliver) {
     startedToday: sessions.some((s) => localNow(s.at, timeZone).day === day),
     skippedYesterday: yesterday[0]?.outcome === "saltato",
     examToday: exams[0]?.name ?? null,
+    gym: gymDue ? { title: gym.activity?.workout ?? gym.next?.name ?? "Allenamento", time: gym.time, started: Boolean(gym.activity) } : null,
+    gymSkipped: gym && gymYesterday?.status === "saltato" ? { recoverOn: gym.recoverOn } : null,
   });
-  if (!reminder) return false;
-
-  // Prima si prenota, poi si invia: meglio un avviso perso che lo stesso avviso due volte.
-  const [reserved] = await db.insert(notification).values({ userId, key: reminder.key }).onConflictDoNothing().returning({ id: notification.id });
-  if (!reserved) return false;
-  await send(row, reminder, day);
-  return true;
+  // Uno per volta: se il primo è già partito in un giro precedente, si passa al successivo.
+  for (const reminder of reminders) {
+    // Prima si prenota, poi si invia: meglio un avviso perso che lo stesso avviso due volte.
+    const [reserved] = await db.insert(notification).values({ userId, key: reminder.key }).onConflictDoNothing().returning({ id: notification.id });
+    if (!reserved) continue;
+    await send(row, reminder, day);
+    return true;
+  }
+  return false;
 }
 
 const BATCH = 20;

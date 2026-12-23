@@ -48,6 +48,14 @@ export function areaToday(a: AreaState, today: Day): "previsto" | "recupero" | "
   return a.openFrom > today ? "facoltativo" : "previsto";
 }
 
+/** Da quanti giorni prima di un esame gli allenamenti si accorciano. */
+export const EXAM_WINDOW = 14;
+const SHORT = 0.6;
+
+/** Sotto esame viene prima lo studio: l'allenamento resta, ma più corto. */
+export const shortMinutes = (minutes: number) => Math.min(minutes, Math.max(20, Math.round((minutes * SHORT) / 5) * 5));
+export const shortSets = <T extends { sets: number }>(exercises: T[]): T[] => exercises.map((e) => ({ ...e, sets: Math.ceil(e.sets * SHORT) }));
+
 export function nextAreaDay(a: AreaState, today: Day): Day {
   for (let i = 1; i <= 7; i++) {
     const d = addDays(today, i);

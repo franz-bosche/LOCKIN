@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaToday, closeArea, nextAreaDay, nextFree } from "@/lib/areas";
+import { areaToday, closeArea, nextAreaDay, nextFree, shortMinutes, shortSets } from "@/lib/areas";
 
 // 2027-01-04 è lunedì. Allenamenti lunedì, mercoledì, venerdì.
 const base = { days: [0, 2, 4], openFrom: "2027-01-04", recoverOn: null, streak: 3, best: 4 };
@@ -36,5 +36,12 @@ describe("ambiti a giorni fissi", () => {
     expect(areaToday({ ...base, openFrom: "2027-01-05" }, "2027-01-04")).toBe("facoltativo");
     expect(nextAreaDay(base, "2027-01-08")).toBe("2027-01-11");
     expect(nextAreaDay({ ...base, recoverOn: "2027-01-09" }, "2027-01-08")).toBe("2027-01-09");
+  });
+});
+
+describe("sotto esame", () => {
+  it("si accorcia senza sparire e senza mai allungarsi", () => {
+    expect([90, 60, 45, 30, 20].map(shortMinutes)).toEqual([55, 35, 25, 20, 20]);
+    expect(shortSets([{ sets: 4 }, { sets: 3 }, { sets: 1 }])).toEqual([{ sets: 3 }, { sets: 2 }, { sets: 1 }]);
   });
 });

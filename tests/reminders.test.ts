@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reminderFor, type Moment } from "@/lib/notify/reminders";
+import { remindersFor, type Moment } from "@/lib/notify/reminders";
 
 const at = (h: number, m: number, over: Partial<Moment> = {}): Moment => ({
   day: "2027-01-05",
@@ -10,11 +10,13 @@ const at = (h: number, m: number, over: Partial<Moment> = {}): Moment => ({
   startedToday: false,
   skippedYesterday: false,
   examToday: null,
+  gym: null,
+  gymSkipped: null,
   ...over,
 });
-const kind = (m: Moment) => reminderFor(m)?.key.split(":")[0] ?? null;
+const kind = (m: Moment) => remindersFor(m)[0]?.key.split(":")[0] ?? null;
 
-describe("reminderFor", () => {
+describe("remindersFor", () => {
   it("avvisa prima, in ritardo e la sera", () => {
     expect(kind(at(14, 20))).toBeNull();
     expect(kind(at(14, 30))).toBe("prima");
@@ -38,5 +40,37 @@ describe("reminderFor", () => {
   });
   it("il giorno dell'esame incoraggia e basta", () => {
     expect(kind(at(8, 0, { examToday: "Algoritmi", skippedYesterday: true }))).toBe("esame");
+  });
+});
+
+describe("avvisi della palestra", () => {
+  const kinds = (m: Moment) => remindersFor(m).map((r) => r.key.split(":")[0]);
+  const gym = { title: "Giorno A", time: "18:00", started: false };
+  it("avvisa prima, in ritardo e la sera, anche a chi non studia", () => {
+    const only = { open: [], gym };
+    expect(kinds(at(17, 30, only))).toEqual(["palestra-prima"]);
+    expect(kinds(at(18, 30, only))).toEqual(["palestra-ritardo"]);
+    expect(remindersFor(at(21, 0, only))[0]).toMatchObject({ title: "Manca ancora: Giorno A", email: true });
+    for (let d = 1; d <= 3; d++) expect(remindersFor(at(21, 0, { ...only, day: `2027-01-0${d}` }))[0]!.body).not.toContain("ne hai due");
+    expect(kinds(at(18, 30, { open: [], gym: { ...gym, started: true } }))).toEqual([]);
+    expect(kinds(at(21, 0, { ...only, paused: true }))).toEqual([]);
+  });
+  it("alla stessa ora viene prima lo studio, e la sera un avviso solo per tutto", () => {
+    expect(kinds(at(14, 30, { gym: { ...gym, time: "15:00" } }))).toEqual(["prima", "palestra-prima"]);
+    expect(remindersFor(at(21, 0, { gym })).map((r) => r.title)).toEqual(["Mancano ancora 2 impegni"]);
+  });
+  it("la sera non ripete chi ha già il suo avviso né chi si allena tardi", () => {
+    expect(kinds(at(21, 10, { open: [], gym: { ...gym, time: "20:45" } }))).toEqual(["palestra-ritardo"]);
+    expect(remindersFor(at(21, 10, { gym: { ...gym, time: "20:45" } })).map((r) => r.title)).toEqual(["Non ti stai allenando", "Manca ancora: Grafi"]);
+    expect(kinds(at(21, 0, { open: [], gym: { ...gym, time: "21:50" } }))).toEqual([]);
+  });
+  it("dopo un salto dice quando si recupera", () => {
+    const body = (recoverOn: string | null) => remindersFor(at(9, 0, { open: [], gymSkipped: { recoverOn } }))[0]!.body;
+    expect(body("2027-01-05")).toContain("Lo recuperi oggi.");
+    expect(body("2027-01-07")).toContain("giovedì 7 gennaio");
+    expect(body(null)).toBe("La serie è a zero.");
+  });
+  it("il giorno dell'esame non parla di palestra", () => {
+    expect(kinds(at(9, 0, { examToday: "Algoritmi", gymSkipped: { recoverOn: null } }))).toEqual(["esame"]);
   });
 });
