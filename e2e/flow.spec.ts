@@ -48,6 +48,7 @@ async function withPlan(page: Page, email: string, key = "sk-buona-1234", daily?
   await page.getByRole("button", { name: "Continua" }).click();
 
   await expect(page.getByRole("heading", { name: "Collega la tua AI" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Prima leggi qui" })).toBeVisible();
   await shot(page, "03-collega");
   await page.getByText("Ho già una chiave API").click();
   await page.getByLabel("Chiave", { exact: true }).fill(key);

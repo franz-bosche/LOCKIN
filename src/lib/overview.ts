@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import type { Provider } from "./ai/providers";
 
 /** Spazio del piano gratuito di Neon. */
 export const DB_LIMIT = 1024 ** 3;
@@ -30,6 +31,8 @@ export async function siteNumbers() {
     (select ${periods(sql`count(*)`, sql`ended_at`)} from study_session where status = 'superata') as passed,
     (select ${periods(sql`count(*)`, sql`ended_at`)} from study_session where status = 'rifare') as failed,
     (select ${periods(sql`count(*)`, sql`sent_at`)} from notification) as reminders,
+    (select ${periods(sql`sum(requests)`, sql`(day::timestamp at time zone 'Europe/Rome')`)} from ai_usage) as requests,
+    (select coalesce(json_object_agg(provider, n), '{}') from (select provider, count(*)::int as n from ai_connection group by provider) c) as providers,
     (select count(*)::int from task where status = 'sospeso') as suspended,
     (select count(distinct user_id)::int from push_subscription) as push,
     (select count(*)::int from profile where open_from < (now() at time zone time_zone - interval '2 hours')::date) as behind,
@@ -41,6 +44,9 @@ export async function siteNumbers() {
     passed: Period;
     failed: Period;
     reminders: Period;
+    /** Senza richieste nel periodo il database risponde null. */
+    requests: Record<keyof Period, number | null>;
+    providers: Partial<Record<Provider, number>>;
     /** Verifiche ferme perché la AI non ha risposto. */
     suspended: number;
     push: number;

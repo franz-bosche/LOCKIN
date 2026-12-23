@@ -27,6 +27,26 @@ export function AiConnect() {
 
   return (
     <div className="space-y-8">
+      <section className="border-l-4 border-fg bg-slab p-4">
+        <h2 className="heading mb-3">Prima leggi qui</h2>
+        <ul className="list-disc space-y-2 pl-5">
+          <li>
+            <strong>Lock In non ha una sua AI: usa la tua.</strong> Senza, non può preparare riassunti né correggerti.
+          </li>
+          <li>
+            <strong>Le richieste sono a carico tuo.</strong> Consumano il limite gratuito o il credito del tuo account. Se paghi, imposta un tetto di spesa sul sito della tua AI.
+          </li>
+          <li>
+            <strong>La chiave resta tua.</strong> La salviamo cifrata e nessuna pagina la mostra. La scolleghi quando vuoi da Impostazioni.
+          </li>
+          <li>
+            <strong>I tuoi materiali vanno a quella AI.</strong> Alcuni modelli gratuiti possono usarli per addestrarsi: niente di riservato.
+          </li>
+          <li>
+            <strong>L&apos;AI può sbagliare.</strong> Se qualcosa non torna, vale quello che c&apos;è scritto sulle tue dispense.
+          </li>
+        </ul>
+      </section>
       <section className="space-y-3">
         <h2 className="heading">In un clic, anche gratis</h2>
         <p>OpenRouter ti dà ChatGPT, Claude, Gemini e altri con un solo account. Con i modelli gratuiti hai circa 50 richieste al giorno: bastano per studiare.</p>
