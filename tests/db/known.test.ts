@@ -1,10 +1,11 @@
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { db, exam, material, profile, studySession, task, topic, user } from "@/db";
+import { db, dayLog, exam, material, profile, studySession, task, topic, user } from "@/db";
 import { saveConnection } from "@/lib/ai/connection";
 import { missingPages, size } from "@/lib/coverage";
 import { closeUserDays } from "@/lib/days";
-import { progressFor, setTopicKnown, splitAndPlan, startSession, weakSpotsForExam, type Member } from "@/lib/study";
+import { EARLY_CARRIED } from "@/lib/streak";
+import { examSummaries, progressFor, setTopicKnown, splitAndPlan, startSession, weakSpotsForExam, type Member } from "@/lib/study";
 import { addDays, localNow } from "@/lib/time";
 
 const { day: today } = localNow(new Date(), "Europe/Rome");
@@ -70,13 +71,6 @@ describe("setTopicKnown", () => {
     const missing = missingPages(mat!.pages.length, currentTopics.map((t) => t.source)).reduce((n, r) => n + size(r), 0);
     expect(missing).toBe(0);
 
-    // Se oggi non restano altri impegni, la chiusura del giorno è "vuoto" (né tenuto né saltato).
-    const remainingToday = await db.select().from(task).where(and(eq(task.userId, m.userId), eq(task.day, today), eq(task.status, "da_fare")));
-    if (remainingToday.length === 0) {
-      const p = await closeUserDays(m.userId, addDays(today, 1));
-      expect(p!.streak).toBe(0);
-    }
-
     // Annulla: lo studio torna nel piano.
     await setTopicKnown(m, target.topicId, false);
     const restored = await db.select().from(task).where(and(eq(task.topicId, target.topicId), eq(task.kind, "studio"), eq(task.status, "da_fare")));
@@ -115,5 +109,60 @@ describe("setTopicKnown", () => {
     await expect(setTopicKnown(a.m, b.topics[0]!.id, true)).rejects.toThrow(/Argomento non trovato/);
     const [bTopic] = await db.select().from(topic).where(eq(topic.id, b.topics[0]!.id));
     expect(bTopic!.known).toBe(false);
+  });
+
+  it("togliere gli impegni di oggi con Lo so già lascia il giorno vuoto e la serie invariata, e toglie anche un anticipato", async () => {
+    const { m, examId, topics } = await setupPlanned();
+    await db.update(profile).set({ streak: 4, best: 6 }).where(eq(profile.userId, m.userId));
+
+    // Aggiunge un impegno anticipato su un altro argomento per verificare che esca anche quello.
+    const earlyTopic = topics[1]!;
+    await db.delete(task).where(and(eq(task.topicId, earlyTopic.id), eq(task.kind, "studio")));
+    await db.insert(task).values({
+      userId: m.userId,
+      examId,
+      topicId: earlyTopic.id,
+      kind: "studio",
+      day: today,
+      minutes: 30,
+      share: 1,
+      sort: 9,
+      status: "da_fare",
+      carried: EARLY_CARRIED,
+    });
+
+    const lateMember: Member = { ...m, minutes: 23 * 60 + 30 };
+    const todayStudio = await db
+      .select({ topicId: task.topicId })
+      .from(task)
+      .where(and(eq(task.userId, m.userId), eq(task.day, today), eq(task.kind, "studio")));
+    for (const topicId of new Set(todayStudio.map((t) => t.topicId))) {
+      await setTopicKnown(lateMember, topicId, true);
+    }
+
+    const openToday = await db.select().from(task).where(and(eq(task.userId, m.userId), eq(task.day, today), eq(task.status, "da_fare")));
+    expect(openToday).toHaveLength(0);
+
+    const closed = await closeUserDays(m.userId, addDays(today, 1));
+    expect(closed!.streak).toBe(4);
+    const [log] = await db.select().from(dayLog).where(and(eq(dayLog.userId, m.userId), eq(dayLog.day, today)));
+    expect(log!.outcome).toBe("vuoto");
+  });
+
+  it("examSummaries conta nel totale i task persi dopo l'esame ma esclude quelli messi a perso prima da Lo so già", async () => {
+    const { m, examId, topics } = await setupPlanned();
+    const [e] = await db.select().from(exam).where(eq(exam.id, examId));
+    await db.delete(task).where(eq(task.examId, examId));
+    await db.insert(task).values([
+      // 1 fatto
+      { userId: m.userId, examId, topicId: topics[0]!.id, kind: "studio", day: today, minutes: 30, share: 1, sort: 0, status: "fatto" },
+      // 1 perso reale (day >= exam.date) -> deve contare nel totale
+      { userId: m.userId, examId, topicId: topics[1]!.id, kind: "studio", day: e!.date, minutes: 30, share: 1, sort: 1, status: "perso" },
+      // 1 perso da "Lo so già" (day < exam.date) -> NON deve contare nel totale
+      { userId: m.userId, examId, topicId: topics[2]!.id, kind: "studio", day: addDays(today, 1), minutes: 30, share: 1, sort: 2, status: "perso" },
+    ]);
+
+    const [summary] = await examSummaries(m.userId);
+    expect(summary).toMatchObject({ id: examId, done: 1, total: 2 });
   });
 });

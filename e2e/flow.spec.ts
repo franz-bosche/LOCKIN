@@ -403,7 +403,7 @@ test("lo so già toglie dallo studio senza avviso di pagine fuori e si può annu
   const topicTitle = (await firstTopicLink.locator("span").first().textContent())!.trim();
   await firstTopicLink.click();
 
-  await page.getByRole("button", { name: "Lo so già" }).click();
+  await page.getByRole("button", { name: "Lo so già", exact: true }).click();
   await expect(page.getByRole("button", { name: /Annulla/ })).toBeVisible();
 
   await page.goto(examUrl);
@@ -417,7 +417,10 @@ test("lo so già toglie dallo studio senza avviso di pagine fuori e si può annu
 
   await row.getByRole("link").click();
   await page.getByRole("button", { name: /Annulla/ }).click();
-  await expect(page.getByRole("button", { name: "Lo so già" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lo so già", exact: true })).toBeVisible();
   await page.goto(examUrl);
   await expect(page.getByText("lo sai già")).toHaveCount(0);
+  await page.getByText("Tutti gli argomenti").click();
+  const restoredRow = page.locator("details", { has: page.getByText("Tutti gli argomenti") }).locator("li", { hasText: topicTitle });
+  await expect(restoredRow.getByText(/pagine \d+-\d+/)).toBeVisible();
 });

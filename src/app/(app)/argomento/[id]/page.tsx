@@ -9,6 +9,7 @@ import { StartButton } from "@/components/start-button";
 import { TopicTabs } from "@/components/topic-tabs";
 import { ButtonLink, Page } from "@/components/ui";
 import { aiConnection, db, exam, flashcard, material, task, topic } from "@/db";
+import { isTopicClosed } from "@/lib/progress";
 import { formatDay, formatMinutes } from "@/lib/time";
 import { requireMember } from "@/lib/user";
 
@@ -34,6 +35,7 @@ export default async function TopicPage({ params }: PageProps<"/argomento/[id]">
   const next = tasks.find((x) => x.status === "da_fare" || x.status === "sospeso");
   // Le domande sono quelle della verifica: si vedono solo dopo averla superata.
   const passed = tasks.some((x) => x.status === "fatto");
+  const closed = isTopicClosed(tasks, t.known);
 
   return (
     <Page>
@@ -52,7 +54,7 @@ export default async function TopicPage({ params }: PageProps<"/argomento/[id]">
           {next.day > today && <p className="mt-2 text-soft">In programma {formatDay(next.day)}.</p>}
         </div>
       )}
-      {e.date > today && (
+      {e.date > today && (t.known || !closed) && (
         <div className="mb-10 border-t-2 border-line pt-4">
           {t.known ? (
             <>

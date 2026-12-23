@@ -507,6 +507,23 @@ export async function upcomingExams(userId: string, today: Day) {
   return db.select().from(exam).where(and(eq(exam.userId, userId), gte(exam.date, today))).orderBy(asc(exam.date));
 }
 
+/** Riepilogo esami per /esami: esclude dal totale solo i task messi a "perso" prima della data d'esame (es. da "Lo so già"). */
+export async function examSummaries(userId: string) {
+  return db
+    .select({
+      id: exam.id,
+      name: exam.name,
+      date: exam.date,
+      total: sql<number>`count(*) filter (where ${task.id} is not null and not (${task.status} = 'perso' and ${task.day} < ${exam.date}))::int`,
+      done: sql<number>`count(*) filter (where ${task.status} = 'fatto')::int`,
+    })
+    .from(exam)
+    .leftJoin(task, eq(task.examId, exam.id))
+    .where(eq(exam.userId, userId))
+    .groupBy(exam.id)
+    .orderBy(desc(exam.date));
+}
+
 export async function dueCards(userId: string, limit = 50) {
   return db
     .select({ id: flashcard.id, front: flashcard.front, back: flashcard.back, topic: topic.title })
