@@ -316,4 +316,29 @@ test("studiare in anticipo e non finire non fa perdere la serie", async ({ page 
   await expect(page.getByRole("heading", { name: "Ieri hai saltato" })).toHaveCount(0);
   await expect(page.getByText("Serie di 5 giorni.")).toBeVisible();
   await expect(page.getByText("Recupero, rimandato")).toHaveCount(0);
+
+  // Chiude l'impegno di oggi, anticipa il successivo e lo chiude: su Oggi resta visibile come Verificato.
+  await page.getByRole("button", { name: "Inizia", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Riassunto" })).toBeVisible();
+  await skipTimer("otto@example.com");
+  await page.reload();
+  await page.getByRole("button", { name: "Ho finito, interrogami" }).click();
+  await answer(page, "giusto, perché dimezza ogni volta");
+  await expect(page.getByRole("heading", { name: "Chiusa" })).toBeVisible();
+  await page.getByRole("link", { name: "Torna a oggi" }).click();
+
+  await page.getByRole("button", { name: "Porta avanti e inizia" }).click();
+  await expect(page).toHaveURL(/\/sessione\//);
+  await expect(page.getByRole("tab", { name: "Riassunto" })).toBeVisible();
+  await skipTimer("otto@example.com");
+  await page.reload();
+  await page.getByRole("button", { name: "Ho finito, interrogami" }).click();
+  await answer(page, "giusto, perché dimezza ogni volta");
+  await expect(page.getByRole("heading", { name: "Chiusa" })).toBeVisible();
+  await page.getByRole("link", { name: "Torna a oggi" }).click();
+
+  const earlySection = page.locator("section", { has: page.getByRole("heading", { name: "Portato avanti" }) });
+  await expect(earlySection).toBeVisible();
+  await expect(earlySection.getByText("Verificato")).toBeVisible();
+  await expect(earlySection.getByRole("button")).toHaveCount(0);
 });

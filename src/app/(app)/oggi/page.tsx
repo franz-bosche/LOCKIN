@@ -66,7 +66,6 @@ export default async function Today() {
   const early = tasks.filter(isEarly);
   const [main, ...rest] = scheduled;
   const openDue = scheduled.filter((t) => t.status !== "fatto");
-  const openEarly = early.filter((t) => t.status !== "fatto");
   const open = tasks.filter((t) => t.status !== "fatto");
   const late = !paused && !started && openDue.length > 0 && minutes > parseTime(profile.mainTime);
   const days = daysBetween(today, exam.date);
@@ -118,7 +117,7 @@ export default async function Today() {
             Apri il materiale
           </Link>
         </section>
-      ) : (
+      ) : tasks.length === 0 ? (
         <section className="mt-10">
           <h2 className="heading">Oggi niente in programma</h2>
           <p className="mt-2 text-soft">
@@ -130,7 +129,7 @@ export default async function Today() {
             </ButtonLink>
           )}
         </section>
-      )}
+      ) : null}
 
       {rest.length > 0 && (
         <section className="mt-12">
@@ -149,17 +148,19 @@ export default async function Today() {
         </section>
       )}
 
-      {openEarly.length > 0 && (
+      {early.length > 0 && (
         <section className="mt-12">
           <h2 className="heading mb-2">Portato avanti</h2>
           <ul>
-            {openEarly.map((t) => (
+            {early.map((t) => (
               <li key={t.id} className="flex items-center justify-between gap-4 border-t-2 border-line py-4">
                 <Link href={`/argomento/${t.topicId}`} className="min-w-0">
-                  <span className="block text-lg leading-snug font-semibold">{label(t)}</span>
+                  <span className={`block text-lg leading-snug font-semibold ${t.status === "fatto" ? "text-done" : ""}`}>{label(t)}</span>
                   <span className="text-base text-soft">{detail(t)}</span>
                 </Link>
-                <StartButton taskId={t.id} label={t.status === "sospeso" ? "Riprova" : "Riprendi"} describe={t.title} />
+                {t.status !== "fatto" && (
+                  <StartButton taskId={t.id} label={t.status === "sospeso" ? "Riprova" : "Riprendi"} describe={t.title} />
+                )}
               </li>
             ))}
           </ul>
