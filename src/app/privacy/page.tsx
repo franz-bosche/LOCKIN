@@ -31,6 +31,14 @@ export default function Privacy() {
         <p>Niente pubblicità, niente vendita di dati, niente statistiche di terzi.</p>
         <h2>Come cancelli tutto</h2>
         <p>Da Impostazioni, Elimina il mio account. La cancellazione è immediata.</p>
+        <h2>A chi scrivere</h2>
+        <p>
+          Lock In è un progetto personale e gratuito. Per domande sui tuoi dati, o per averne una copia, correggerli o cancellarli, scrivi a{" "}
+          <a href="mailto:support.lock.in.2027@gmail.com" className="font-semibold break-words underline underline-offset-4">
+            support.lock.in.2027@gmail.com
+          </a>
+          .
+        </p>
       </div>
       <p className="mt-10">
         <Link href="/" className="font-semibold underline underline-offset-4">

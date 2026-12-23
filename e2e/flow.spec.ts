@@ -289,3 +289,9 @@ test("un piano che lascia fuori dei capitoli si completa", async ({ page }) => {
   await expect(page.getByText(/dispensa, pagine \d+-200/).first()).toBeVisible();
   await shot(page, "15-completo");
 });
+
+test("la pagina dei dati dice a chi scrivere", async ({ page }) => {
+  await page.goto("/privacy");
+  await expect(page.getByRole("link", { name: "support.lock.in.2027@gmail.com" })).toHaveAttribute("href", "mailto:support.lock.in.2027@gmail.com");
+  await shot(page, "16-privacy");
+});
