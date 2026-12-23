@@ -374,3 +374,23 @@ test("la pagina progressi mostra serie, calendario, ore e argomenti senza scorri
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(overflow).toBe(false);
 });
+
+test("i punti deboli mostrano gli errori delle verifiche con correzione e link", async ({ page }) => {
+  await withPlan(page, "dieci@example.com");
+  const examUrl = page.url();
+  await page.getByRole("link", { name: "Oggi", exact: true }).click();
+  await page.getByRole("button", { name: "Inizia", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Riassunto" })).toBeVisible();
+  await skipTimer("dieci@example.com");
+  await page.reload();
+  await page.getByRole("button", { name: "Ho finito, interrogami" }).click();
+  await answer(page, "non lo so");
+  await expect(page.getByRole("heading", { name: "Non ci siamo" })).toBeVisible();
+
+  await page.goto(examUrl);
+  await page.getByText(/Punti deboli \(\d+\)/).click();
+  const weakDetails = page.locator("details", { has: page.getByText(/Punti deboli/) });
+  await expect(weakDetails.getByText("Hai risposto: non lo so").first()).toBeVisible();
+  await expect(weakDetails.getByText("Risposta attesa:").first()).toBeVisible();
+  await expect(weakDetails.locator('a[href^="/argomento/"]').first()).toBeVisible();
+});

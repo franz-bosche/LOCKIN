@@ -6,10 +6,12 @@ import { deleteExam, deleteMaterial, replanExam } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
 import { MoveExam } from "@/components/exam-form";
 import { Preparer } from "@/components/preparer";
+import { Line } from "@/components/reading";
 import { ButtonLink, DaysLeft, Notice, Page } from "@/components/ui";
 import { MakePlan, Uploader } from "@/components/uploader";
 import { aiConnection, db, exam, material, task, topic } from "@/db";
 import { missingPages, size } from "@/lib/coverage";
+import { weakSpotsForExam } from "@/lib/study";
 import { addDays, daysBetween, formatDay, formatMinutes } from "@/lib/time";
 import { requireMember } from "@/lib/user";
 
@@ -21,7 +23,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
   const [e] = await db.select().from(exam).where(and(eq(exam.id, id), eq(exam.userId, user.id)));
   if (!e) notFound();
 
-  const [materials, topics, tasks, [connection]] = await Promise.all([
+  const [materials, topics, tasks, [connection], weak] = await Promise.all([
     db
       .select({ id: material.id, name: material.name, kind: material.kind, pages: sql<number>`jsonb_array_length(${material.pages})` })
       .from(material)
@@ -38,7 +40,9 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
       .where(eq(task.examId, id))
       .orderBy(asc(task.day), asc(task.sort)),
     db.select({ provider: aiConnection.provider }).from(aiConnection).where(eq(aiConnection.userId, user.id)),
+    weakSpotsForExam(user.id, id),
   ]);
+  const totalMistakes = weak.topics.reduce((sum, tp) => sum + tp.mistakes.length, 0);
 
   const days = daysBetween(today, e.date);
   const planned = new Set(topics.map((t) => t.source.materialId));
@@ -146,6 +150,51 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
               </li>
             ))}
           </ol>
+          <details className="mt-6 border-t-2 border-line pt-4">
+            <summary className="min-h-11 cursor-pointer font-semibold">
+              {totalMistakes > 0 ? `Punti deboli (${totalMistakes})` : "Punti deboli"}
+            </summary>
+            {!weak.hasChecks ? (
+              <p className="mt-3 text-soft">Nessuna verifica ancora fatta per questo esame.</p>
+            ) : weak.topics.length === 0 ? (
+              <p className="mt-3 text-soft">Nessun errore aperto nelle verifiche.</p>
+            ) : (
+              <ol className="mt-3 space-y-6">
+                {weak.topics.map((tp) => (
+                  <li key={tp.topicId} className="border-t-2 border-line pt-4">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <Link href={`/argomento/${tp.topicId}`} className="min-w-0 text-lg font-semibold underline underline-offset-4">
+                        {tp.topicTitle}
+                      </Link>
+                      <span className="shrink-0 text-sm text-soft">
+                        {tp.mistakes.length} {tp.mistakes.length === 1 ? "errore" : "errori"}
+                      </span>
+                    </div>
+                    <ul className="mt-3 space-y-4">
+                      {tp.mistakes.map((m) => (
+                        <li key={m.question} className="border-l-4 border-alarm bg-slab p-3">
+                          <p className="font-semibold">
+                            <Line text={m.question} />
+                          </p>
+                          <p className="mt-2 text-base text-soft">
+                            Hai risposto: <Line text={m.given} />
+                          </p>
+                          {m.note && (
+                            <p className="mt-2 text-base">
+                              <Line text={m.note} />
+                            </p>
+                          )}
+                          <p className="mt-2 text-base text-done">
+                            Risposta attesa: <Line text={m.answer} />
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </details>
           <details className="mt-6 border-t-2 border-line pt-4">
             <summary className="min-h-11 cursor-pointer font-semibold">Tutti gli argomenti</summary>
             <ol>

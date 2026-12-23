@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { createEmptyCard } from "ts-fsrs";
 import { db, dayLog, exam, flashcard, material, studySession, task, topic, type Check, type Question, type Source, type Tx } from "@/db";
 import { ask, type Image } from "./ai/client";
@@ -11,6 +11,7 @@ import { planExam } from "./planner";
 import { buildCalendar, buildExamProgress, buildWeeklyHours } from "./progress";
 import { PASS_MARK, QUESTIONS_PER_CHECK, requiredSeconds, sortTasks } from "./streak";
 import { addDays, localNow, weekday, type Day } from "./time";
+import { buildWeakSpots } from "./weak-spots";
 
 export type Member = { userId: string; today: Day; minutes: number; weekly: number[] };
 
@@ -540,4 +541,31 @@ export async function progressFor(userId: string, today: Day, timeZone: string, 
     ),
     exams: buildExamProgress(exams, topics, tasks),
   };
+}
+
+/** Punti deboli di un esame dalle verifiche ("superata" e "rifare"), filtrando per utente su ogni tabella. */
+export async function weakSpotsForExam(userId: string, examId: string) {
+  await ownExam(userId, examId);
+  const rows = await db
+    .select({
+      topicId: topic.id,
+      topicTitle: topic.title,
+      startedAt: studySession.startedAt,
+      endedAt: studySession.endedAt,
+      checks: studySession.checks,
+    })
+    .from(studySession)
+    .innerJoin(task, eq(task.id, studySession.taskId))
+    .innerJoin(topic, eq(topic.id, task.topicId))
+    .where(
+      and(
+        eq(studySession.userId, userId),
+        eq(task.userId, userId),
+        eq(topic.userId, userId),
+        eq(task.examId, examId),
+        inArray(studySession.status, ["superata", "rifare"]),
+        isNotNull(studySession.checks),
+      ),
+    );
+  return buildWeakSpots(rows);
 }
