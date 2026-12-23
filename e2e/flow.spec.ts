@@ -213,7 +213,10 @@ test("chiave rifiutata, accessi negati ed eliminazione", async ({ page, request 
   await page.getByRole("button", { name: "Tocca ancora per scollegarla" }).click();
   await page.getByRole("link", { name: "Collega la tua AI" }).click();
   await page.getByText("Ho già una chiave API").click();
+  await page.getByLabel("Chiave", { exact: true }).fill("AIza-prova");
+  await expect(page.getByRole("combobox")).toHaveValue("google");
   await page.getByLabel("Chiave", { exact: true }).fill("sk-rotta-1234");
+  await expect(page.getByRole("combobox")).toHaveValue("openai");
   await page.getByRole("button", { name: "Collega questa chiave" }).click();
   await expect(page.getByText("La tua AI ha rifiutato la chiave")).toBeVisible();
 

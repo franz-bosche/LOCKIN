@@ -1,0 +1,41 @@
+import { APICallError } from "ai";
+import { describe, expect, it, vi } from "vitest";
+import { toAiError } from "@/lib/ai/errors";
+import { guessProvider } from "@/lib/ai/providers";
+
+const call = (statusCode: number, responseBody = "") =>
+  new APICallError({ message: "x", url: "https://esempio.it", requestBodyValues: { prompt: "appunti privati" }, statusCode, responseBody });
+
+describe("errori dell'AI", () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+
+  it("riconosce la chiave sbagliata di Google, che arriva come 400", () => {
+    expect(toAiError(call(400, '{"error":{"details":[{"reason":"API_KEY_INVALID"}]}}')).kind).toBe("chiave");
+    expect(toAiError(call(401)).kind).toBe("chiave");
+  });
+
+  it("distingue modello inesistente e richiesta rifiutata", () => {
+    expect(toAiError(call(404)).kind).toBe("modello");
+    expect(toAiError(call(400, "FAILED_PRECONDITION")).kind).toBe("rifiutata");
+    expect(toAiError(call(503)).kind).toBe("irraggiungibile");
+  });
+
+  it("nei log non finiscono i dati dell'utente", () => {
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    toAiError(call(400, "chiave AIzaSegreta"));
+    expect(warn).toHaveBeenCalledOnce();
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/appunti privati|AIzaSegreta/);
+  });
+});
+
+describe("guessProvider", () => {
+  it("capisce di chi è la chiave dall'inizio", () => {
+    expect(guessProvider("AIzaSyABC")).toBe("google");
+    expect(guessProvider(" AQ.abc")).toBe("google");
+    expect(guessProvider("sk-ant-api03-x")).toBe("anthropic");
+    expect(guessProvider("sk-or-v1-x")).toBe("openrouter");
+    expect(guessProvider("sk-proj-x")).toBe("openai");
+    expect(guessProvider("boh")).toBeUndefined();
+  });
+});

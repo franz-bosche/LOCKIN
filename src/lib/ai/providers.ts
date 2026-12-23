@@ -6,4 +6,13 @@ export const PROVIDERS = {
 } as const;
 
 export type Provider = keyof typeof PROVIDERS;
+/** Di chi è la chiave, dai primi caratteri. */
+export function guessProvider(apiKey: string): Provider | undefined {
+  const key = apiKey.trim();
+  if (/^(AIza|AQ\.)/.test(key)) return "google";
+  if (key.startsWith("sk-ant-")) return "anthropic";
+  if (key.startsWith("sk-or-")) return "openrouter";
+  if (key.startsWith("sk-")) return "openai";
+}
+
 export const isProvider = (v: string): v is Provider => Object.hasOwn(PROVIDERS, v);

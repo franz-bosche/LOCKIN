@@ -1,7 +1,7 @@
 "use client";
 import { useState, useTransition, type FormEvent } from "react";
 import { connectKey } from "@/app/actions";
-import { PROVIDERS, type Provider } from "@/lib/ai/providers";
+import { guessProvider, PROVIDERS, type Provider } from "@/lib/ai/providers";
 import { Button, ButtonLink, Field, Notice } from "./ui";
 
 export function AiConnect() {
@@ -10,6 +10,11 @@ export function AiConnect() {
   const [model, setModel] = useState<string>(PROVIDERS.openai.model);
   const [message, setMessage] = useState<{ error?: string; ok?: boolean }>({});
   const [pending, start] = useTransition();
+
+  function choose(p: Provider) {
+    setProvider(p);
+    setModel(PROVIDERS[p].model);
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -37,11 +42,7 @@ export function AiConnect() {
             <select
               className="field"
               value={provider}
-              onChange={(e) => {
-                const p = e.target.value as Provider;
-                setProvider(p);
-                setModel(PROVIDERS[p].model);
-              }}
+              onChange={(e) => choose(e.target.value as Provider)}
             >
               {Object.entries(PROVIDERS).map(([id, p]) => (
                 <option key={id} value={id}>
@@ -51,7 +52,18 @@ export function AiConnect() {
             </select>
           </Field>
           <Field label="Chiave">
-            <input className="field" type="password" autoComplete="off" required value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
+            <input
+              className="field"
+              type="password"
+              autoComplete="off"
+              required
+              value={apiKey}
+              onChange={(e) => {
+                setApiKey(e.target.value);
+                const guess = guessProvider(e.target.value);
+                if (guess && guess !== provider) choose(guess);
+              }}
+            />
           </Field>
           <a className="inline-flex min-h-11 items-center underline underline-offset-4" href={PROVIDERS[provider].keyUrl} target="_blank" rel="noreferrer">
             Crea una chiave
