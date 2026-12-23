@@ -293,5 +293,6 @@ test("un piano che lascia fuori dei capitoli si completa", async ({ page }) => {
 test("la pagina dei dati dice a chi scrivere", async ({ page }) => {
   await page.goto("/privacy");
   await expect(page.getByRole("link", { name: "support.lock.in.2027@gmail.com" })).toHaveAttribute("href", "mailto:support.lock.in.2027@gmail.com");
+  await expect(page.getByText("Francesco Boscherini")).toBeVisible();
   await shot(page, "16-privacy");
 });

@@ -33,7 +33,7 @@ export default function Privacy() {
         <p>Da Impostazioni, Elimina il mio account. La cancellazione è immediata.</p>
         <h2>A chi scrivere</h2>
         <p>
-          Lock In è un progetto personale e gratuito. Per domande sui tuoi dati, o per averne una copia, correggerli o cancellarli, scrivi a{" "}
+          Lock In è un progetto personale e gratuito di Francesco Boscherini, che è il titolare dei dati. Per domande sui tuoi dati, o per averne una copia, correggerli o cancellarli, scrivi a{" "}
           <a href="mailto:support.lock.in.2027@gmail.com" className="font-semibold break-words underline underline-offset-4">
             support.lock.in.2027@gmail.com
           </a>
