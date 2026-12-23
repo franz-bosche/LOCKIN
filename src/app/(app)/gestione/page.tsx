@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Page } from "@/components/ui";
-import { emailEnabled } from "@/lib/env";
+import { PROVIDERS, type Provider } from "@/lib/ai/providers";
+import { emailEnabled, emailVia } from "@/lib/env";
 import { pushEnabled } from "@/lib/notify/push";
 import { DB_LIMIT, github, siteNumbers, type State } from "@/lib/overview";
 import { requireOwner } from "@/lib/owner";
@@ -65,6 +66,7 @@ export default async function Overview() {
     ["Verifiche superate", n.passed],
     ["Verifiche da rifare", n.failed],
     ["Promemoria partiti", n.reminders],
+    ["Richieste alle AI", n.requests],
   ] as const;
 
   return (
@@ -86,8 +88,9 @@ export default async function Overview() {
           <Row name="Controllo periodico" state={n.behind ? "rotto" : "ok"} note={n.behind ? `Giornate non chiuse per ${n.behind} ${n.behind === 1 ? "persona" : "persone"}` : undefined} />
           <Row name="Notifiche" state={pushEnabled ? "ok" : "rotto"} note={`Attive per ${n.push} ${n.push === 1 ? "persona" : "persone"}`} />
           <Row name="Verifiche ferme per la AI" state={n.suspended ? "rotto" : "ok"} note={`${n.suspended} in sospeso`} />
+          {emailVia && <Row name="Email" state="ok" note={`Accese, partono da ${emailVia}`} />}
         </ul>
-        {!emailEnabled && <p className="mt-3 text-soft">Le email sono spente: servono un dominio e Resend.</p>}
+        {!emailEnabled && <p className="mt-3 text-soft">Le email sono spente: mancano GMAIL_USER e GMAIL_APP_PASSWORD tra le variabili di Vercel.</p>}
         {!git && <p className="mt-3 text-soft">GitHub non risponde. Riprova tra qualche minuto.</p>}
       </Section>
 
@@ -103,6 +106,18 @@ export default async function Overview() {
             </li>
           ))}
         </ol>
+      </Section>
+
+      <Section title="AI collegate">
+        <ul>
+          {(Object.keys(PROVIDERS) as Provider[]).map((id) => (
+            <li key={id} className="flex items-baseline justify-between gap-4 py-2">
+              <span>{PROVIDERS[id].name}</span>
+              <span className="text-xl font-bold tabular-nums">{n.providers[id] ?? 0}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-soft">Solo numeri: le chiavi sono cifrate e non compaiono da nessuna parte.</p>
       </Section>
 
       <Section title="Attività">
@@ -127,9 +142,9 @@ export default async function Overview() {
                 <th scope="row" className="py-2 text-left leading-snug font-normal">
                   {name}
                 </th>
-                <td className="pl-3 font-bold">{p.oggi}</td>
-                <td className="pl-3 font-bold">{p.settimana}</td>
-                <td className="pl-3 font-bold">{p.mese}</td>
+                <td className="pl-3 font-bold">{p.oggi ?? 0}</td>
+                <td className="pl-3 font-bold">{p.settimana ?? 0}</td>
+                <td className="pl-3 font-bold">{p.mese ?? 0}</td>
               </tr>
             ))}
           </tbody>

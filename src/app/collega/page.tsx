@@ -31,7 +31,7 @@ export default async function Connect({ searchParams }: PageProps<"/collega">) {
     <Page>
       <h1 className="title mb-4">Collega la tua AI</h1>
       <p className="mb-6 max-w-[50ch] text-soft">
-        È lei che fa il lavoro sporco. I materiali che carichi vanno al servizio che scegli; alcuni modelli gratuiti possono usarli per addestrarsi, quindi niente di riservato.
+        È lei che fa il lavoro sporco. A studiare, però, ci pensi tu.
       </p>
       <div className="mb-6">
         <Notice>{esito === "errore" && "Il collegamento non è riuscito. Riprova."}</Notice>

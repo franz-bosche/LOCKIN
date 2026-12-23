@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Page } from "@/components/ui";
+import { emailVia } from "@/lib/env";
 
 export const metadata: Metadata = { title: "I tuoi dati" };
 
@@ -26,7 +27,7 @@ export default function Privacy() {
         <h2>Chi altro li vede</h2>
         <p>
           Materiali, risposte e foto vanno al servizio AI che colleghi tu, con le sue regole. Alcuni modelli gratuiti possono usare quello che ricevono per addestrarsi: non caricare dati riservati o di altre persone. Il sito e il database
-          girano su Vercel e Neon, le email partono da Resend.
+          girano su Vercel e Neon, le email partono da {emailVia ?? "Gmail"}.
         </p>
         <p>Niente pubblicità, niente vendita di dati, niente statistiche di terzi. Per capire se il sito funziona guardiamo solo numeri complessivi, come quante persone hanno studiato oggi.</p>
         <h2>Come cancelli tutto</h2>

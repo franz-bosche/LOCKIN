@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { aiConnection, db, exam, notification, profile, studySession, task, topic, user } from "@/db";
+import { aiConnection, aiUsage, db, exam, notification, profile, studySession, task, topic, user } from "@/db";
 import { github, siteNumbers } from "@/lib/overview";
 import { addDays, localNow } from "@/lib/time";
 
@@ -21,6 +21,11 @@ it("conta persone, passi e attività senza far uscire dati personali", async () 
     { userId: "b", mainTime: "15:00", weekly: Array(7).fill(120), openFrom: addDays(today, -3) },
   ]);
   await db.insert(aiConnection).values({ userId: "a", provider: "google", sealedKey: "x", keyHint: "1234", model: "m" });
+  await db.insert(aiConnection).values({ userId: "b", provider: "google", sealedKey: "segreta", keyHint: "9876", model: "m" });
+  await db.insert(aiUsage).values([
+    { userId: "a", day: today, requests: 4 },
+    { userId: "b", day: addDays(today, -3), requests: 6 },
+  ]);
   const [e] = await db.insert(exam).values({ userId: "a", name: "Analisi", date: addDays(today, 9) }).returning();
   const [t] = await db.insert(topic).values({ userId: "a", examId: e!.id, position: 0, title: "Limiti", minutes: 30, source: { materialId: "m", from: 1, to: 1 } }).returning();
   const [k] = await db.insert(task).values({ userId: "a", examId: e!.id, topicId: t!.id, kind: "studio", day: today, minutes: 30, sort: 0, status: "sospeso" }).returning();
@@ -32,15 +37,17 @@ it("conta persone, passi e attività senza far uscire dati personali", async () 
   await db.insert(notification).values({ userId: "a", key: "k" });
 
   const n = await siteNumbers();
-  expect(n.steps).toEqual({ iscritti: 3, profilo: 2, ai: 1, esame: 1, piano: 1, superata: 1 });
+  expect(n.steps).toEqual({ iscritti: 3, profilo: 2, ai: 2, esame: 1, piano: 1, superata: 1 });
   expect(n.signups).toEqual({ oggi: 1, settimana: 1, mese: 2 });
   expect(n.active).toEqual({ oggi: 1, settimana: 1, mese: 1 });
   expect(n.passed).toEqual({ oggi: 1, settimana: 2, mese: 2 });
   expect(n.failed).toEqual({ oggi: 0, settimana: 0, mese: 1 });
   expect(n.reminders.oggi).toBe(1);
+  expect(n.requests).toEqual({ oggi: 4, settimana: 10, mese: 10 });
+  expect(n.providers).toEqual({ google: 2 });
   expect(n).toMatchObject({ suspended: 1, push: 0, behind: 1 });
   expect(n.bytes).toBeGreaterThan(0);
-  expect(JSON.stringify(n)).not.toMatch(/Anna|example\.com|Analisi/);
+  expect(JSON.stringify(n)).not.toMatch(/Anna|example\.com|Analisi|segreta|9876/);
 });
 
 it("legge lo stato da GitHub e regge se non risponde", async () => {

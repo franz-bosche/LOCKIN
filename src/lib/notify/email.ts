@@ -1,8 +1,9 @@
 import "server-only";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import nodemailer from "nodemailer";
 import { Resend } from "resend";
-import { baseUrl, mailDir } from "../env";
+import { baseUrl, emailVia, mailDir } from "../env";
 
 const escape = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -24,13 +25,26 @@ export async function sendMail(mail: Mail) {
     await writeFile(join(mailDir, `${encodeURIComponent(mail.to)}.json`), JSON.stringify(mail));
     return;
   }
-  const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
-    from: process.env.EMAIL_FROM!,
+  const message = {
     to: mail.to,
     subject: mail.subject,
     text: `${mail.text}\n\n${mail.action.label}: ${mail.action.url}\n\n${mail.footer}`,
     html: html(mail),
-  });
+  };
+  if (emailVia === "Gmail") {
+    const user = process.env.GMAIL_USER!.trim();
+    // Google mostra la password a gruppi di quattro lettere: gli spazi non ne fanno parte.
+    const pass = process.env.GMAIL_APP_PASSWORD!.replace(/\s/g, "");
+    const gmail = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user, pass }, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 });
+    try {
+      await gmail.sendMail({ ...message, from: { name: "Lock In", address: user } });
+    } catch (error) {
+      // Solo il codice: il messaggio completo può contenere l'indirizzo di chi riceve.
+      throw new Error(`Email non inviata: ${(error as { code?: string }).code ?? "errore"}`);
+    }
+    return;
+  }
+  const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({ ...message, from: process.env.EMAIL_FROM! });
   if (error) throw new Error(`Email non inviata: ${error.message}`);
 }
 
