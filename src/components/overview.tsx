@@ -20,6 +20,9 @@ const BADGES = [
   "bg-slab text-done border-done",
 ] as const;
 
+/** Si arriva all'ultimo esame, ma con uno molto lontano l'elenco non deve diventare infinito. */
+const MAX_DAYS = 28;
+
 export function examCode(index: number): string {
   return CODES[index] ?? String(index + 1);
 }
@@ -27,7 +30,7 @@ export function examCode(index: number): string {
 /** Frase sintetica su oggi basata sui minuti in programma per ciascun esame. */
 export function todayHeadline(exams: Pick<StudyOverview["exams"][number], "name" | "todayMinutes">[]): string {
   const active = exams.filter((e) => e.todayMinutes > 0);
-  if (active.length === 0) return "Oggi nessuno in programma";
+  if (active.length === 0) return "Oggi niente in programma";
   if (active.length === 1) return `Oggi solo ${active[0]!.name}`;
   return `Oggi: ${active.map((e) => `${formatMinutes(e.todayMinutes)} ${e.name}`).join(", ")}`;
 }
@@ -47,10 +50,10 @@ export function Overview({ overview, today }: { overview: StudyOverview; today: 
     ]),
   );
 
-  const next14 = overview.days.slice(0, 14);
+  const shown = overview.days.slice(0, MAX_DAYS);
   const maxMinutes = Math.max(
     60,
-    ...next14.map((d) => d.parts.reduce((sum, p) => sum + p.minutes, 0)),
+    ...shown.map((d) => d.parts.reduce((sum, p) => sum + p.minutes, 0)),
   );
 
   return (
@@ -58,7 +61,7 @@ export function Overview({ overview, today }: { overview: StudyOverview; today: 
       <h2 className="heading">{todayHeadline(overview.exams)}</h2>
 
       <ul className="mt-4 space-y-3">
-        {overview.exams.map((e, i) => {
+        {overview.exams.map((e) => {
           const meta = examMeta.get(e.id)!;
           return (
             <li key={e.id} className="border-2 border-line bg-slab p-3">
@@ -85,19 +88,17 @@ export function Overview({ overview, today }: { overview: StudyOverview; today: 
               {e.missingMinutes >= 30 && (
                 <p className="mt-1 text-sm font-semibold text-alarm">Mancano {formatMinutes(e.missingMinutes)}</p>
               )}
-              <span className="sr-only">
-                Esame {meta.code}: {e.name}, codice {i + 1}
-              </span>
             </li>
           );
         })}
       </ul>
 
-      {next14.length > 0 && (
-        <div className="mt-8">
-          <h3 className="text-base font-bold">Prossimi 14 giorni</h3>
-          <ol className="mt-3 space-y-2" aria-label="Distribuzione dei prossimi 14 giorni">
-            {next14.map((d) => {
+      {shown.length > 0 && (
+        // Chiuso: gli impegni di oggi devono restare vicini.
+        <details className="mt-4">
+          <summary className="min-h-11 cursor-pointer py-2 font-semibold">Come si dividono i giorni</summary>
+          <ol className="mt-3 space-y-2" aria-label="Giorni e esami">
+            {shown.map((d) => {
               const total = d.parts.reduce((sum, p) => sum + p.minutes, 0);
               const focusMeta = d.focus ? examMeta.get(d.focus) : null;
               const dateLong = d.day === today ? "Oggi" : formatDay(d.day, { weekday: "long", day: "numeric", month: "long" });
@@ -145,7 +146,7 @@ export function Overview({ overview, today }: { overview: StudyOverview; today: 
               );
             })}
           </ol>
-        </div>
+        </details>
       )}
     </section>
   );

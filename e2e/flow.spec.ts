@@ -560,10 +560,14 @@ test("visione d'insieme su Oggi: nascosta con 1 esame, visibile con 2 e senza sb
   await expect(overview.getByRole("heading", { level: 2 })).toHaveText(/^Oggi(: | solo )/);
   await expect(overview.getByRole("link", { name: "Algoritmi e strutture dati" })).toBeVisible();
   await expect(overview.getByRole("link", { name: "Fisica" })).toBeVisible();
-  await expect(overview.getByRole("heading", { name: "Prossimi 14 giorni" })).toBeVisible();
 
-  const bars = overview.locator('ol[aria-label="Distribuzione dei prossimi 14 giorni"] > li');
-  await expect(bars).toHaveCount(14);
+  // I giorni si aprono con un tocco e arrivano alla vigilia dell'ultimo esame, compresi quelli riservati.
+  const bars = overview.getByRole("list", { name: "Giorni e esami" }).getByRole("listitem");
+  await expect(bars).toHaveCount(0);
+  await overview.getByText("Come si dividono i giorni").click();
+  await expect(bars).toHaveCount(26);
+  await expect(bars.last()).toHaveAttribute("aria-label", /giorno riservato a Fisica/);
+  await shot(page, "27-visione");
   expect(await bars.first().getAttribute("aria-label")).toContain("Oggi:");
 
   // Il bottone Inizia della sessione principale resta sopra la visione d'insieme.
