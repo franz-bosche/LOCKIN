@@ -208,15 +208,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
           </details>
           <details className="mt-6 border-t-2 border-line pt-4">
             <summary className="min-h-11 cursor-pointer font-semibold">Tutti gli argomenti</summary>
-            {hasExportable && (
-            <div className="mb-6 space-y-2">
-              <ButtonLink href={`/api/calendario/${id}`} kind="secondary" external>
-                Scarica calendario (.ics)
-              </ButtonLink>
-              <p className="text-sm text-soft">Il file è una copia del piano attuale: se il piano cambia, va riscaricato.</p>
-            </div>
-          )}
-          <ol>
+            <ol>
               {rows.map((t) => (
                 <li key={t.id} className="border-t-2 border-line">
                   <Link href={`/argomento/${t.id}`} className="flex min-h-11 items-baseline justify-between gap-4 py-3">

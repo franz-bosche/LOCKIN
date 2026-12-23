@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { buildExamIcs, escapeIcsText, foldIcsLine, icsContentDisposition } from "@/lib/calendar";
 
 describe("calendar .ics", () => {
-  it("fa escape di virgole, punti e virgola, backslash e a capo senza iniettare campi", () => {
+  it("fa escape di virgole, punti e virgola, backslash e a capo e rimuove caratteri di controllo", () => {
     expect(escapeIcsText("A, B; C\\D\nSUMMARY:Finto")).toBe("A\\, B\\; C\\\\D\\nSUMMARY:Finto");
+    expect(escapeIcsText("Ciao\x00\x07\x1b\x7fMondo\t!")).toBe("CiaoMondo!");
   });
 
   it("spezza le righe a massimo 75 byte UTF-8 senza rompere le lettere accentate", () => {
@@ -63,10 +64,26 @@ describe("calendar .ics", () => {
     expect(ics).not.toContain("BEGIN:VEVENT");
   });
 
-  it("genera Content-Disposition sicuro con accenti, virgolette e a capo", () => {
+  it("genera Content-Disposition sicuro con accenti, virgolette, apostrofi ed emoji", () => {
     const header = icsContentDisposition('Probabilità & "Statistica"\nEvil');
     expect(header).not.toMatch(/[\r\n]/);
     expect(header).toContain('filename="lockin-probabilita-statistica-evil.ics"');
     expect(header).toContain("filename*=UTF-8''");
+
+    // 59 lettere + emoji: non deve spezzare la coppia surrogata né lanciare URIError
+    const withEmoji = icsContentDisposition(`${"a".repeat(59)}📚`);
+    expect(withEmoji).toContain(`filename="lockin-${"a".repeat(59)}.ics"`);
+    expect(withEmoji).toContain(encodeURIComponent("📚"));
+
+    // Solo emoji: fallback ASCII valido
+    const onlyEmoji = icsContentDisposition("📚🎓");
+    expect(onlyEmoji).toContain('filename="lockin-piano.ics"');
+
+    // Nome con apostrofo e parentesi: codificati RFC 5987
+    const withApostrophe = icsContentDisposition("Storia dell'arte (I)");
+    expect(withApostrophe).toContain('filename="lockin-storia-dell-arte-i.ics"');
+    expect(withApostrophe).toContain("%27");
+    expect(withApostrophe).toContain("%28");
+    expect(withApostrophe).toContain("%29");
   });
 });

@@ -27,12 +27,13 @@ export function formatIcsUtc(date: Date): string {
   );
 }
 
-/** Escape RFC 5545: impedisce a virgole, punti e virgola, backslash o a capo di corrompere o iniettare campi ICS. */
+/** Escape RFC 5545: rimuove caratteri di controllo non ammessi ed evita che virgole, punto e virgola, backslash o a capo iniettino campi ICS. */
 export function escapeIcsText(value: string): string {
   return value
-    .replaceAll("\\", "\\\\")
     .replaceAll("\r\n", "\n")
     .replaceAll("\r", "\n")
+    .replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "")
+    .replaceAll("\\", "\\\\")
     .replaceAll("\n", "\\n")
     .replaceAll(";", "\\;")
     .replaceAll(",", "\\,");
@@ -106,16 +107,18 @@ export function buildExamIcs({ examId, examName, mainTime, timeZone, tasks, now 
   return `${lines.map((l) => foldIcsLine(l)).join("\r\n")}\r\n`;
 }
 
-/** Header Content-Disposition sicuro anche con accenti, virgolette o caratteri di controllo nel nome esame. */
+/** Header Content-Disposition sicuro anche con accenti, apostrofi, emoji, virgolette o caratteri di controllo. */
 export function icsContentDisposition(examName: string): string {
-  const clean = examName.replace(/[\r\n"]/g, " ").trim() || "piano";
-  const ascii = clean
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60) || "piano";
-  const utf8 = encodeURIComponent(`lockin-${clean.slice(0, 60)}.ics`);
+  const clean = examName.replace(/[\x00-\x1f\x7f"]/g, " ").trim() || "piano";
+  const trimmed = Array.from(clean).slice(0, 60).join("").trim() || "piano";
+  const ascii =
+    trimmed
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "piano";
+  const utf8 = encodeURIComponent(`lockin-${trimmed}.ics`).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return `attachment; filename="lockin-${ascii}.ics"; filename*=UTF-8''${utf8}`;
 }
