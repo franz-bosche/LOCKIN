@@ -66,6 +66,15 @@ async function withPlan(page: Page, email: string, key = "sk-buona-1234") {
 const skipTimer = (email: string) =>
   sql("update study_session set running_since = now() - interval '1 hour' where status = 'attiva' and user_id = (select id from \"user\" where email = $1)", [email]);
 
+/** Fa passare un giorno. In una sola query: la pagina aperta si aggiorna da sola e tra due query chiuderebbe ieri senza impegni. */
+const dayPasses = (email: string) =>
+  sql(
+    `with u as (select id from "user" where email = $1),
+      moved as (update task set day = day - 1 where user_id = (select id from u))
+    update profile set streak = 4, best = 6, open_from = open_from - 1 where user_id = (select id from u)`,
+    [email],
+  );
+
 async function answer(page: Page, text: string) {
   await expect(page.getByRole("heading", { name: "Dimostralo" })).toBeVisible();
   for (const box of await page.getByRole("textbox").all()) await box.fill(text);
@@ -77,7 +86,14 @@ test("dall'iscrizione alla verifica superata", async ({ page }) => {
   await page.goto("/");
   await shot(page, "01-ingresso");
   await withPlan(page, "uno@example.com");
+  await expect(page.getByText(/^Poi .*ripasso /).first()).toBeVisible();
   await shot(page, "04-esame");
+  const moved = new Date(Date.now() + 25 * 86_400_000).toISOString().slice(0, 10);
+  await page.getByLabel("Data dell'esame").fill(moved);
+  await page.getByRole("button", { name: "Sposta l'esame" }).click();
+  await expect(page.getByText("Data spostata e piano ricalcolato.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Data dell'esame")).toHaveValue(moved);
 
   await page.getByRole("link", { name: "Oggi", exact: true }).click();
   await expect(page.getByText("Sessione principale, alle 23:59")).toBeVisible();
@@ -136,8 +152,7 @@ test("se salti, la schermata è rossa e l'impegno torna", async ({ page }) => {
   await withPlan(page, "due@example.com");
   const { rows } = await sql("select id from \"user\" where email = 'due@example.com'");
   const id = rows[0].id;
-  await sql("update profile set streak = 4, best = 6, open_from = open_from - 1 where user_id = $1", [id]);
-  await sql("update task set day = day - 1 where user_id = $1", [id]);
+  await dayPasses("due@example.com");
 
   await page.goto("/oggi");
   await expect(page.getByRole("heading", { name: "Ieri hai saltato" })).toBeVisible();
@@ -159,8 +174,7 @@ test("se salti, la schermata è rossa e l'impegno torna", async ({ page }) => {
 
 test("chi stava male riprende la serie", async ({ page }) => {
   await withPlan(page, "tre@example.com");
-  await sql("update profile set streak = 4, open_from = open_from - 1 where user_id = (select id from \"user\" where email = 'tre@example.com')");
-  await sql("update task set day = day - 1 where user_id = (select id from \"user\" where email = 'tre@example.com')");
+  await dayPasses("tre@example.com");
   await page.goto("/oggi");
   await page.getByRole("button", { name: "Stavo male" }).click();
   await expect(page.getByText("Ti ho ridato la serie")).toBeVisible();
@@ -237,6 +251,7 @@ test("il login con Google parte con l'indirizzo giusto", async ({ page, baseURL 
   await page.waitForURL("https://accounts.google.com/**");
   const asked = new URL(page.url()).searchParams;
   expect(asked.get("client_id")).toBe("client-di-prova");
+  expect(asked.get("prompt")).toBe("select_account");
   expect(asked.get("redirect_uri")).toBe(`${baseURL}/api/auth/callback/google`);
 });
 
