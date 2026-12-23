@@ -37,28 +37,37 @@ export function ModelForm({ model: initialModel, vision: initialVision }: { mode
 
 export function EmailToggle({ on }: { on: boolean }) {
   const [checked, setChecked] = useState(on);
+  const [error, setError] = useState("");
   const [, start] = useTransition();
   return (
-    <label className="flex min-h-11 items-center gap-3">
-      <input
-        type="checkbox"
-        checked={checked}
-        className="size-6 shrink-0 accent-[var(--fg)]"
-        onChange={(e) => {
-          const next = e.target.checked;
-          setChecked(next);
-          start(async () => {
-            if ((await setEmailReminders(next)).error) setChecked(!next);
-          });
-        }}
-      />
-      <span>Scrivimi anche via email se la sera manca qualcosa o se salto</span>
-    </label>
+    <div className="space-y-2">
+      <label className="flex min-h-11 items-center gap-3">
+        <input
+          type="checkbox"
+          checked={checked}
+          className="size-6 shrink-0 accent-[var(--fg)]"
+          onChange={(e) => {
+            const next = e.target.checked;
+            setChecked(next);
+            setError("");
+            start(async () => {
+              const r = await setEmailReminders(next);
+              if (r.error) {
+                setChecked(!next);
+                setError(r.error);
+              }
+            });
+          }}
+        />
+        <span>Scrivimi anche via email se la sera manca qualcosa o se salto</span>
+      </label>
+      <Notice>{error}</Notice>
+    </div>
   );
 }
 
 export function PauseForm() {
-  const [days, setDays] = useState(2);
+  const [days, setDays] = useState("2");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
   return (
@@ -66,11 +75,11 @@ export function PauseForm() {
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        start(async () => setError((await startPause(days)).error ?? ""));
+        start(async () => setError((await startPause(Number(days))).error ?? ""));
       }}
     >
       <Field label="Per quanti giorni, da oggi?">
-        <input className="field" type="number" inputMode="numeric" min={1} max={14} required value={days} onChange={(e) => setDays(Number(e.target.value))} />
+        <input className="field" type="number" inputMode="numeric" min={1} max={14} required value={days} onChange={(e) => setDays(e.target.value)} />
       </Field>
       <Notice>{error}</Notice>
       <Button type="submit" kind="secondary" busy={pending && "Un attimo"}>

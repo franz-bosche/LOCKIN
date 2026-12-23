@@ -5,9 +5,13 @@ export function Tabs({ items, label }: { label: string; items: { name: string; c
   const [active, setActive] = useState(0);
   const id = useId();
   function move(e: KeyboardEvent) {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
-    const next = (active + step + items.length) % items.length;
+    let next: number | null = null;
+    if (e.key === "ArrowRight") next = (active + 1) % items.length;
+    else if (e.key === "ArrowLeft") next = (active - 1 + items.length) % items.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = items.length - 1;
+    if (next === null) return;
+    e.preventDefault();
     setActive(next);
     document.getElementById(`${id}-t${next}`)?.focus();
   }

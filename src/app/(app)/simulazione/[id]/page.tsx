@@ -7,9 +7,8 @@ import { Page } from "@/components/ui";
 import { UserError } from "@/lib/errors";
 import { gradeSimulation, remainingSimulationSeconds } from "@/lib/simulation";
 import { ownSimulation } from "@/lib/simulation-db";
-import { formatDay } from "@/lib/time";
+import { formatDay, localNow } from "@/lib/time";
 import { requireMember } from "@/lib/user";
-import { localNow } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Simulazione d'esame" };
 

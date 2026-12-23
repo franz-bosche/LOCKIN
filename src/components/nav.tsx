@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 
 const ITEMS = [
@@ -8,6 +8,11 @@ const ITEMS = [
   { href: "/ripasso", label: "Ripasso", also: [] },
   { href: "/impostazioni", label: "Impostazioni", also: [] },
 ];
+
+function NavLabel({ label }: { label: string }) {
+  const { pending } = useLinkStatus();
+  return <span className={pending ? "animate-pulse opacity-70" : undefined}>{label}</span>;
+}
 
 export function Nav() {
   const path = usePathname();
@@ -20,7 +25,7 @@ export function Nav() {
           return (
             <li key={i.href}>
               <Link href={i.href} aria-current={active ? "page" : undefined} className={`flex min-h-14 items-center px-1 min-[22.5rem]:px-2 md:px-0 md:text-xl ${active ? "font-extrabold" : "font-medium text-soft"}`}>
-                {i.label}
+                <NavLabel label={i.label} />
               </Link>
             </li>
           );

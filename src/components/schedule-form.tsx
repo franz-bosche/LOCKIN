@@ -35,7 +35,7 @@ export function ScheduleForm({ initial, mode }: { initial: { mainTime: string; w
         <ul className="space-y-1">
           {DAYS.map((d, i) => (
             <li key={d}>
-              <label className="grid grid-cols-[6.5rem_1fr_5.5rem] items-center gap-3">
+              <label className="grid grid-cols-[5.5rem_1fr_5.25rem] items-center gap-2 sm:grid-cols-[6.5rem_1fr_5.5rem] sm:gap-3">
                 <span>{d}</span>
                 <input
                   type="range"

@@ -146,21 +146,29 @@ export async function replan(m: Member, examId?: string) {
 }
 
 /** Quanto manca a ogni esame ancora da dare e come si dividono le giornate. */
-async function loadBalance(tx: Pick<Tx, "select">, m: Pick<Member, "userId" | "today" | "weekly">, examId = "") {
-  const [all, topics, done] = [
-    await tx.select({ id: exam.id, date: exam.date }).from(exam).where(eq(exam.userId, m.userId)),
-    await tx.select({ id: topic.id, examId: topic.examId, minutes: topic.minutes, known: topic.known }).from(topic).where(eq(topic.userId, m.userId)),
-    await tx.select({ topicId: task.topicId, share: task.share }).from(task).where(and(eq(task.userId, m.userId), eq(task.status, "fatto"))),
-  ];
+async function loadBalance(tx: Pick<Tx, "select">, m: Pick<Member, "userId" | "today" | "weekly">, examId = "", parallel = false) {
+  const qExams = () => tx.select({ id: exam.id, name: exam.name, date: exam.date, missingMinutes: exam.missingMinutes }).from(exam).where(eq(exam.userId, m.userId));
+  const qTopics = () => tx.select({ id: topic.id, examId: topic.examId, minutes: topic.minutes, known: topic.known }).from(topic).where(eq(topic.userId, m.userId));
+  const qDone = () => tx.select({ topicId: task.topicId, share: task.share }).from(task).where(and(eq(task.userId, m.userId), eq(task.status, "fatto")));
+  // In transazione il client pg è uno solo: query sequenziali; sul pool (db) girano in parallelo.
+  const [all, topics, done] = parallel ? await Promise.all([qExams(), qTopics(), qDone()]) : [await qExams(), await qTopics(), await qDone()];
+  const doneShare = new Map<string, number>();
+  for (const d of done) doneShare.set(d.topicId, (doneShare.get(d.topicId) ?? 0) + d.share);
+  const topicsByExam = new Map<string, typeof topics>();
+  for (const t of topics) {
+    const list = topicsByExam.get(t.examId);
+    if (list) list.push(t);
+    else topicsByExam.set(t.examId, [t]);
+  }
   const exams = all
-    .filter((e) => topics.some((t) => t.examId === e.id) && (e.date > m.today || e.id === examId))
+    .filter((e) => topicsByExam.has(e.id) && (e.date > m.today || e.id === examId))
     .map((e) => {
-      const mine = topics.filter((t) => t.examId === e.id);
+      const mine = topicsByExam.get(e.id)!;
       return {
         ...e,
         work: mine
           .filter((t) => !t.known)
-          .reduce((n, t) => n + t.minutes * Math.max(0.1, 1 - done.filter((d) => d.topicId === t.id).reduce((x, d) => x + d.share, 0)), 0),
+          .reduce((n, t) => n + t.minutes * Math.max(0.1, 1 - (doneShare.get(t.id) ?? 0)), 0),
         review: mine.reduce((n, t) => n + reviewMinutes(t), 0),
       };
     })
@@ -560,31 +568,39 @@ export type StudyOverview = {
 
 /** Visione d'insieme: a quale esame si lavora ogni giorno e da quando conta uno solo. */
 export async function studyOverview(m: Pick<Member, "userId" | "today" | "weekly">): Promise<StudyOverview> {
-  const [{ exams, balance }, info, tasks] = await Promise.all([
-    loadBalance(db, m),
-    db.select({ id: exam.id, name: exam.name, missingMinutes: exam.missingMinutes }).from(exam).where(eq(exam.userId, m.userId)),
+  const [{ exams, balance }, tasks] = await Promise.all([
+    loadBalance(db, m, "", true),
     db
       .select({ examId: task.examId, day: task.day, kind: task.kind, status: task.status, minutes: task.minutes })
       .from(task)
       .where(and(eq(task.userId, m.userId), gte(task.day, m.today), inArray(task.status, ["da_fare", "sospeso", "fatto"])))
       .orderBy(asc(task.day)),
   ]);
-  const minutes = (examId: string, day: Day) => tasks.filter((t) => t.examId === examId && t.day === day).reduce((n, t) => n + t.minutes, 0);
+  const minutesByExamDay = new Map<string, number>();
+  const studyEndByExam = new Map<string, Day>();
+  for (const t of tasks) {
+    const key = `${t.examId}:${t.day}`;
+    minutesByExamDay.set(key, (minutesByExamDay.get(key) ?? 0) + t.minutes);
+    if (t.kind === "studio" && t.status !== "fatto") studyEndByExam.set(t.examId, t.day);
+  }
+  const minutes = (examId: string, day: Day) => minutesByExamDay.get(`${examId}:${day}`) ?? 0;
   const days = [...balance.keys()].sort();
+  const focusFromByExam = new Map<string, Day>();
+  for (const d of days) {
+    const f = balance.get(d)!.focus;
+    if (f && !focusFromByExam.has(f)) focusFromByExam.set(f, d);
+  }
   return {
-    exams: exams.map((e) => {
-      const { name, missingMinutes } = info.find((x) => x.id === e.id)!;
-      return {
-        id: e.id,
-        name,
-        date: e.date,
-        daysLeft: daysBetween(m.today, e.date),
-        todayMinutes: minutes(e.id, m.today),
-        missingMinutes,
-        studyEnd: tasks.filter((t) => t.examId === e.id && t.kind === "studio" && t.status !== "fatto").at(-1)?.day ?? null,
-        focusFrom: days.find((d) => balance.get(d)!.focus === e.id) ?? null,
-      };
-    }),
+    exams: exams.map((e) => ({
+      id: e.id,
+      name: e.name,
+      date: e.date,
+      daysLeft: daysBetween(m.today, e.date),
+      todayMinutes: minutes(e.id, m.today),
+      missingMinutes: e.missingMinutes,
+      studyEnd: studyEndByExam.get(e.id) ?? null,
+      focusFrom: focusFromByExam.get(e.id) ?? null,
+    })),
     days: days.map((day) => ({
       day,
       focus: balance.get(day)!.focus,
@@ -691,8 +707,8 @@ export async function progressFor(userId: string, today: Day, timeZone: string, 
 }
 
 /** Punti deboli di un esame dalle verifiche ("superata" e "rifare"), filtrando per utente su ogni tabella. */
-export async function weakSpotsForExam(userId: string, examId: string) {
-  await ownExam(userId, examId);
+export async function weakSpotsForExam(userId: string, examId: string, opts?: { verified?: boolean }) {
+  if (!opts?.verified) await ownExam(userId, examId);
   const rows = await db
     .select({
       topicId: topic.id,
