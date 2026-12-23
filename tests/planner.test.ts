@@ -75,4 +75,24 @@ describe("planExam", () => {
     expect(planExam({ topics: topics(2, 40), today: "2027-01-04", examDate: "2027-01-04", weekly: every(120) })).toEqual({ tasks: [], missingMinutes: 80 });
     expect(planExam({ topics: topics(2, 40), today: "2027-01-04", examDate: "2027-01-10", weekly: every(0) }).tasks).toEqual([]);
   });
+
+  it("un argomento con 0 minuti di studio ma in reviews genera solo ripasso", () => {
+    const { tasks, missingMinutes } = planExam({
+      topics: [
+        { id: "known", minutes: 0 },
+        { id: "study", minutes: 60 },
+      ],
+      reviews: [
+        { id: "known", minutes: 60 },
+        { id: "study", minutes: 60 },
+      ],
+      today: "2027-01-04",
+      examDate: "2027-01-14",
+      weekly: every(120),
+    });
+    expect(missingMinutes).toBe(0);
+    const knownTasks = tasks.filter((t) => t.topicId === "known");
+    expect(knownTasks.length).toBeGreaterThan(0);
+    expect(knownTasks.every((t) => t.kind === "ripasso")).toBe(true);
+  });
 });

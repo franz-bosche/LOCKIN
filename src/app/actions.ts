@@ -15,7 +15,7 @@ import { auth } from "@/lib/auth";
 import { UserError } from "@/lib/errors";
 import { isPushEndpoint, pushTo } from "@/lib/notify/push";
 import { EARLY_CARRIED } from "@/lib/streak";
-import { finishTimer, NOT_STARTED, ownExam, replan, setRunning, startSession, type Member } from "@/lib/study";
+import { finishTimer, NOT_STARTED, ownExam, replan, setRunning, setTopicKnown, startSession, type Member } from "@/lib/study";
 import { addDays, isDay, isValidTimeZone, localNow } from "@/lib/time";
 import { requireMember, requireUser } from "@/lib/user";
 
@@ -193,6 +193,22 @@ export async function deleteMaterial(materialId: string): Promise<Result> {
     if (used) throw new UserError("Questo materiale è già nel piano. Per toglierlo, elimina l'esame.");
     await db.delete(material).where(and(eq(material.id, materialId), eq(material.userId, m.userId)));
     revalidatePath("/esami", "layout");
+  });
+}
+
+export async function markTopicKnown(topicId: string): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await setTopicKnown(m, topicId, true);
+    revalidatePath("/", "layout");
+  });
+}
+
+export async function unmarkTopicKnown(topicId: string): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await setTopicKnown(m, topicId, false);
+    revalidatePath("/", "layout");
   });
 }
 

@@ -394,3 +394,30 @@ test("i punti deboli mostrano gli errori delle verifiche con correzione e link",
   await expect(weakDetails.getByText("Risposta attesa:").first()).toBeVisible();
   await expect(weakDetails.locator('a[href^="/argomento/"]').first()).toBeVisible();
 });
+
+test("lo so già toglie dallo studio senza avviso di pagine fuori e si può annullare", async ({ page }) => {
+  await withPlan(page, "undici@example.com");
+  const examUrl = page.url();
+  await page.getByText("Tutti gli argomenti").click();
+  const firstTopicLink = page.locator("details", { has: page.getByText("Tutti gli argomenti") }).locator('a[href^="/argomento/"]').first();
+  const topicTitle = (await firstTopicLink.locator("span").first().textContent())!.trim();
+  await firstTopicLink.click();
+
+  await page.getByRole("button", { name: "Lo so già" }).click();
+  await expect(page.getByRole("button", { name: /Annulla/ })).toBeVisible();
+
+  await page.goto(examUrl);
+  await expect(page.getByText("Il piano è incompleto")).toHaveCount(0);
+  await expect(page.getByText("1 lo sai già")).toBeVisible();
+  await page.getByText("Tutti gli argomenti").click();
+  const allTopics = page.locator("details", { has: page.getByText("Tutti gli argomenti") });
+  const row = allTopics.locator("li", { hasText: topicTitle });
+  await expect(row.getByText("Lo sai già")).toBeVisible();
+  await expect(row.getByText("Chiuso")).toHaveCount(0);
+
+  await row.getByRole("link").click();
+  await page.getByRole("button", { name: /Annulla/ }).click();
+  await expect(page.getByRole("button", { name: "Lo so già" })).toBeVisible();
+  await page.goto(examUrl);
+  await expect(page.getByText("lo sai già")).toHaveCount(0);
+});

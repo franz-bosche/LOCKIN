@@ -2,6 +2,8 @@ import { and, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { markTopicKnown, unmarkTopicKnown } from "@/app/actions";
+import { ActionButton } from "@/components/action-button";
 import { Preparer } from "@/components/preparer";
 import { StartButton } from "@/components/start-button";
 import { TopicTabs } from "@/components/topic-tabs";
@@ -45,9 +47,28 @@ export default async function TopicPage({ params }: PageProps<"/argomento/[id]">
         {source?.name}, {t.source.from === t.source.to ? `pagina ${t.source.from}` : `pagine ${t.source.from}-${t.source.to}`}. {formatMinutes(t.minutes)} di studio.
       </p>
       {next && e.date > today && (
-        <div className="mb-10">
+        <div className="mb-8">
           <StartButton taskId={next.id} label={next.status === "sospeso" ? "Riprova la verifica" : next.day > today ? "Inizia in anticipo" : "Inizia la sessione"} />
           {next.day > today && <p className="mt-2 text-soft">In programma {formatDay(next.day)}.</p>}
+        </div>
+      )}
+      {e.date > today && (
+        <div className="mb-10 border-t-2 border-line pt-4">
+          {t.known ? (
+            <>
+              <p className="mb-3 text-soft">Segnato come &ldquo;Lo sai già&rdquo;: è fuori dallo studio, ma resta nei ripassi.</p>
+              <ActionButton kind="secondary" action={unmarkTopicKnown.bind(null, id)}>
+                Annulla &ldquo;Lo so già&rdquo;
+              </ActionButton>
+            </>
+          ) : (
+            <>
+              <p className="mb-3 text-soft">Se lo conosci già, esce dallo studio ma resta nei ripassi e il piano si ricalcola.</p>
+              <ActionButton kind="secondary" action={markTopicKnown.bind(null, id)}>
+                Lo so già
+              </ActionButton>
+            </>
+          )}
         </div>
       )}
       {t.summary && t.outline !== null ? (

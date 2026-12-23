@@ -1,4 +1,4 @@
-import { count, desc, eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ButtonLink, Page } from "@/components/ui";
@@ -11,7 +11,13 @@ export const metadata: Metadata = { title: "Esami" };
 export default async function Exams() {
   const { user, today } = await requireMember();
   const rows = await db
-    .select({ id: exam.id, name: exam.name, date: exam.date, total: count(task.id), done: sql<number>`count(*) filter (where ${task.status} = 'fatto')::int` })
+    .select({
+      id: exam.id,
+      name: exam.name,
+      date: exam.date,
+      total: sql<number>`count(*) filter (where ${task.id} is not null and ${task.status} != 'perso')::int`,
+      done: sql<number>`count(*) filter (where ${task.status} = 'fatto')::int`,
+    })
     .from(exam)
     .leftJoin(task, eq(task.examId, exam.id))
     .where(eq(exam.userId, user.id))

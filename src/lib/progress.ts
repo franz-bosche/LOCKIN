@@ -3,7 +3,26 @@ import { addDays, localNow, weekday, type Day } from "./time";
 export type CalendarState = "tenuto" | "saltato" | "pausa" | "vuoto" | "oggi" | "nessuno";
 export type CalendarDay = { day: Day; state: CalendarState };
 export type WeeklyStudy = { weekStart: Day; minutes: number };
-export type ExamProgress = { id: string; name: string; date: Day; closedTopics: number; totalTopics: number };
+export type ExamProgress = { id: string; name: string; date: Day; closedTopics: number; knownTopics: number; totalTopics: number };
+
+export type TopicTaskLike = {
+  kind: "studio" | "ripasso";
+  status: "da_fare" | "sospeso" | "fatto" | "perso";
+  share: number;
+};
+
+/**
+ * Un argomento è chiuso con verifica solo se non è segnato "lo so già", non ha parti di studio aperte
+ * e la somma delle quote completate è almeno 0.95 (coerente con replanIn). Un ripasso da solo non lo chiude.
+ */
+export function isTopicClosed(tasks: TopicTaskLike[], known = false): boolean {
+  if (known) return false;
+  const studio = tasks.filter((t) => t.kind === "studio");
+  if (!studio.length) return false;
+  if (studio.some((t) => t.status === "da_fare" || t.status === "sospeso")) return false;
+  const doneShare = studio.filter((t) => t.status === "fatto").reduce((sum, t) => sum + t.share, 0);
+  return doneShare >= 0.95;
+}
 
 /** Ultimi N giorni fino a oggi. I giorni senza riga in day_log (prima dell'iscrizione o oggi) non risultano mai saltati. */
 export function buildCalendar(
@@ -44,30 +63,17 @@ export function buildWeeklyHours(
   }));
 }
 
-/**
- * Un argomento è chiuso solo quando tutte le parti di studio sono "fatto" (nessuna parte di studio aperta
- * e somma di share completata >= 0.95, coerente con replanIn). Un ripasso da solo non chiude l'argomento.
- */
 export function buildExamProgress(
   exams: { id: string; name: string; date: Day }[],
-  topics: { id: string; examId: string }[],
-  tasks: { topicId: string; kind: "studio" | "ripasso"; status: "da_fare" | "sospeso" | "fatto" | "perso"; share: number }[],
+  topics: { id: string; examId: string; known?: boolean }[],
+  tasks: (TopicTaskLike & { topicId: string })[],
 ): ExamProgress[] {
-  const studioByTopic = new Map<string, typeof tasks>();
+  const tasksByTopic = new Map<string, TopicTaskLike[]>();
   for (const t of tasks) {
-    if (t.kind !== "studio") continue;
-    const list = studioByTopic.get(t.topicId);
+    const list = tasksByTopic.get(t.topicId);
     if (list) list.push(t);
-    else studioByTopic.set(t.topicId, [t]);
+    else tasksByTopic.set(t.topicId, [t]);
   }
-
-  const isTopicClosed = (topicId: string) => {
-    const list = studioByTopic.get(topicId);
-    if (!list?.length) return false;
-    if (list.some((t) => t.status === "da_fare" || t.status === "sospeso")) return false;
-    const doneShare = list.filter((t) => t.status === "fatto").reduce((sum, t) => sum + t.share, 0);
-    return doneShare >= 0.95;
-  };
 
   return exams.map((e) => {
     const examTopics = topics.filter((tp) => tp.examId === e.id);
@@ -75,7 +81,8 @@ export function buildExamProgress(
       id: e.id,
       name: e.name,
       date: e.date,
-      closedTopics: examTopics.filter((tp) => isTopicClosed(tp.id)).length,
+      closedTopics: examTopics.filter((tp) => isTopicClosed(tasksByTopic.get(tp.id) ?? [], Boolean(tp.known))).length,
+      knownTopics: examTopics.filter((tp) => Boolean(tp.known)).length,
       totalTopics: examTopics.length,
     };
   });

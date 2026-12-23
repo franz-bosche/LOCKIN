@@ -174,6 +174,8 @@ export const topic = pgTable(
     questions: jsonb("questions").$type<Question[]>(),
     /** Evita di pagare due volte la stessa preparazione se partono due richieste insieme. */
     preparingAt: at("preparing_at"),
+    /** L'utente dichiara di sapere già l'argomento: esce dallo studio, resta nei ripassi. */
+    known: boolean("known").notNull().default(false),
   },
   (t) => [index("topic_exam_idx").on(t.examId, t.position)],
 );
