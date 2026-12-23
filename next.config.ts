@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
+import { canonicalRedirects } from "./src/lib/canonical";
 
 const config: NextConfig = {
   poweredByHeader: false,
+  redirects: async () => canonicalRedirects(),
   async headers() {
     return [
       {
