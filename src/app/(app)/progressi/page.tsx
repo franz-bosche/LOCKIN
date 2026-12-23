@@ -16,7 +16,7 @@ const CELL: Record<CalendarState, { mark: string; label: string; style: string }
   pausa: { mark: "=", label: "pausa", style: "border-soft bg-slab text-soft font-bold" },
   oggi: { mark: "•", label: "oggi, in corso", style: "border-fg bg-slab text-fg font-extrabold" },
   vuoto: { mark: "·", label: "nessun impegno", style: "border-line text-soft" },
-  nessuno: { mark: "·", label: "nessun dato", style: "border-line/60 text-soft/60" },
+  nessuno: { mark: "·", label: "nessun dato", style: "border-line text-soft" },
 };
 
 export default async function ProgressPage() {
@@ -103,7 +103,7 @@ export default async function ProgressPage() {
             Oggi
           </li>
           <li>
-            <span aria-hidden="true">·</span> Vuoto / prima
+            <span aria-hidden="true">·</span> Nessun impegno o nessun dato
           </li>
         </ul>
       </section>
