@@ -106,8 +106,8 @@ export async function connectKey(input: { provider: string; apiKey: string; mode
     if (!isProvider(provider)) throw new UserError("Scegli una AI dall'elenco.");
     const apiKey = z.string().trim().min(8, "Incolla la chiave completa.").max(500).regex(/^[\x21-\x7e]+$/, "La chiave contiene caratteri non validi.").parse(input.apiKey);
     const model = z.string().trim().min(1, "Scrivi il nome del modello.").max(120).regex(/^[\w.:/@-]+$/, "Nome del modello non valido.").parse(input.model);
-    await testKey(provider, apiKey, model);
-    await saveConnection(m.userId, { provider, apiKey, model });
+    const working = await testKey(provider, apiKey, model);
+    await saveConnection(m.userId, { provider, apiKey, model: working });
     revalidatePath("/", "layout");
   });
 }

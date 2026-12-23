@@ -28,6 +28,8 @@ export function toAiError(error: unknown): AiError {
     // Solo il codice: il corpo può contenere materiali dell'utente o pezzi di chiave.
     console.warn("AI: risposta", error.statusCode);
     if (error.statusCode === 400 && error.responseBody?.includes("API_KEY_INVALID")) return new AiError("chiave");
+    // Anthropic segnala il credito finito con un 400.
+    if (error.statusCode === 400 && error.responseBody?.includes("credit balance is too low")) return new AiError("credito");
     if (error.statusCode === 401 || error.statusCode === 403) return new AiError("chiave");
     if (error.statusCode === 402) return new AiError("credito");
     if (error.statusCode === 429) return new AiError("limite");

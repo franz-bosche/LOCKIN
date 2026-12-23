@@ -2,6 +2,7 @@ import { APICallError, generateText } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it, vi } from "vitest";
 import { toAiError } from "@/lib/ai/errors";
+import { candidates, firstWorking } from "@/lib/ai/fallback";
 import { guessProvider } from "@/lib/ai/providers";
 
 const call = (statusCode: number, responseBody = "") =>
@@ -19,6 +20,27 @@ describe("errori dell'AI", () => {
     expect(toAiError(call(404)).kind).toBe("modello");
     expect(toAiError(call(400, "FAILED_PRECONDITION")).kind).toBe("rifiutata");
     expect(toAiError(call(503)).kind).toBe("irraggiungibile");
+  });
+
+  it("riconosce il credito finito di Claude, che arriva come 400", () => {
+    expect(toAiError(call(400, "Your credit balance is too low to access the Anthropic API.")).kind).toBe("credito");
+  });
+
+  it("se un modello è sovraccarico passa alla riserva, se la chiave è sbagliata si ferma", async () => {
+    const models = candidates("google", "gemini-flash-latest");
+    expect(models.length).toBeGreaterThan(2);
+    expect(candidates("openai", "x")).toEqual(["x"]);
+
+    const tried: string[] = [];
+    const used = await firstWorking(models, async (m) => {
+      tried.push(m);
+      if (tried.length === 1) throw call(503);
+    });
+    expect(used).toBe(models[1]);
+
+    const bad = vi.fn().mockRejectedValue(call(401));
+    await expect(firstWorking(models, bad)).rejects.toMatchObject({ kind: "chiave" });
+    expect(bad).toHaveBeenCalledOnce();
   });
 
   it("un tempo scaduto non sembra una chiave sbagliata", async () => {
