@@ -1,6 +1,6 @@
 import { APICallError, NoObjectGeneratedError, NoOutputGeneratedError, RetryError } from "ai";
 
-export type AiFailure = "non_collegata" | "chiave" | "credito" | "limite" | "modello" | "rifiutata" | "formato" | "irraggiungibile";
+export type AiFailure = "non_collegata" | "chiave" | "credito" | "limite" | "modello" | "rifiutata" | "formato" | "lenta" | "irraggiungibile";
 
 export const AI_MESSAGES: Record<AiFailure, string> = {
   non_collegata: "Non hai collegato nessuna AI. Collegala dalle impostazioni.",
@@ -10,6 +10,7 @@ export const AI_MESSAGES: Record<AiFailure, string> = {
   modello: "Questo modello non esiste o la tua chiave non può usarlo. Cambia modello.",
   rifiutata: "La tua AI ha rifiutato la richiesta. Controlla che il tuo account sia attivo, o cambia modello.",
   formato: "La tua AI ha risposto in modo inutilizzabile. Riprova o cambia modello.",
+  lenta: "La tua AI ci mette troppo. La chiave può essere giusta: riprova tra poco o cambia modello.",
   irraggiungibile: "La tua AI non risponde. Riprova tra poco.",
 };
 
@@ -32,6 +33,9 @@ export function toAiError(error: unknown): AiError {
     if (error.statusCode === 429) return new AiError("limite");
     if (error.statusCode === 404) return new AiError("modello");
     if (error.statusCode === 400) return new AiError("rifiutata");
+    return new AiError("irraggiungibile");
   }
-  return new AiError("irraggiungibile");
+  const name = error instanceof Error ? error.name : typeof error;
+  console.warn("AI: errore", name);
+  return new AiError(name === "TimeoutError" || name === "AbortError" ? "lenta" : "irraggiungibile");
 }

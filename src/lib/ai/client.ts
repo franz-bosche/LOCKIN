@@ -115,7 +115,7 @@ export async function talk(userId: string, instructions: string, messages: Model
 /** Una richiesta minima per capire se la chiave funziona, prima di salvarla. */
 export async function testKey(provider: Provider, apiKey: string, model: string) {
   try {
-    await generateText({ model: createModel(provider, apiKey, model), prompt: "Rispondi solo: ok", maxRetries: 0, timeout: 30_000 });
+    await generateText({ model: createModel(provider, apiKey, model), prompt: "Rispondi solo: ok", maxRetries: 1, timeout: 60_000 });
   } catch (error) {
     throw toAiError(error);
   }

@@ -1,4 +1,5 @@
-import { APICallError } from "ai";
+import { APICallError, generateText } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it, vi } from "vitest";
 import { toAiError } from "@/lib/ai/errors";
 import { guessProvider } from "@/lib/ai/providers";
@@ -18,6 +19,14 @@ describe("errori dell'AI", () => {
     expect(toAiError(call(404)).kind).toBe("modello");
     expect(toAiError(call(400, "FAILED_PRECONDITION")).kind).toBe("rifiutata");
     expect(toAiError(call(503)).kind).toBe("irraggiungibile");
+  });
+
+  it("un tempo scaduto non sembra una chiave sbagliata", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: ({ abortSignal }) => new Promise((_, reject) => abortSignal!.addEventListener("abort", () => reject(abortSignal!.reason))),
+    });
+    const error = await generateText({ model, prompt: "ok", maxRetries: 0, timeout: 20 }).catch((e) => e);
+    expect(toAiError(error).kind).toBe("lenta");
   });
 
   it("nei log non finiscono i dati dell'utente", () => {
