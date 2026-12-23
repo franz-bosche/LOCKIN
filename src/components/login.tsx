@@ -13,7 +13,7 @@ export function Login({ google, email }: { google: boolean; email: boolean }) {
     setError("");
     const r = await authClient.signIn.social({ provider: "google", callbackURL: "/oggi", errorCallbackURL: "/?errore=accesso" });
     if (r.error) {
-      setError("Google non risponde. Riprova.");
+      setError("L'accesso con Google non è partito. Riprova.");
       setState("idle");
     }
   }

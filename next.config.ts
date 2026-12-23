@@ -9,6 +9,7 @@ const config: NextConfig = {
       {
         source: "/:path*",
         headers: [
+          { key: "X-Lockin-Version", value: process.env.VERCEL_GIT_COMMIT_SHA || "locale" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

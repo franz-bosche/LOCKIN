@@ -18,7 +18,7 @@ async function login(page: Page, email: string) {
   await rm(file, { force: true });
   await sql("delete from rate_limit"); // i test arrivano tutti dallo stesso indirizzo
   await page.goto("/");
-  await page.getByLabel("La tua email").fill(email);
+  await page.getByLabel("Oppure con un link via email").fill(email);
   await page.getByRole("button", { name: "Mandami il link" }).click();
   await expect(page.getByRole("heading", { name: "Controlla la posta" })).toBeVisible();
   await page.goto(JSON.parse(await readFile(file, "utf8")).action.url);
@@ -228,6 +228,16 @@ test("chiave rifiutata, accessi negati ed eliminazione", async ({ page, request 
   await page.getByRole("button", { name: "Elimina tutto" }).click();
   await expect(page).toHaveURL("/");
   expect((await sql("select 1 from \"user\" where email = 'cinque@example.com'")).rowCount).toBe(0);
+});
+
+test("il login con Google parte con l'indirizzo giusto", async ({ page, baseURL }) => {
+  await page.route("https://accounts.google.com/**", (r) => r.fulfill({ body: "Google" }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Entra con Google" }).click();
+  await page.waitForURL("https://accounts.google.com/**");
+  const asked = new URL(page.url()).searchParams;
+  expect(asked.get("client_id")).toBe("client-di-prova");
+  expect(asked.get("redirect_uri")).toBe(`${baseURL}/api/auth/callback/google`);
 });
 
 test("è installabile e avvisa quando manca la rete", async ({ page, context, request }) => {

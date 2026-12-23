@@ -7,6 +7,8 @@ const env = {
   BETTER_AUTH_SECRET: "solo-per-i-test-solo-per-i-test-1234",
   BETTER_AUTH_URL: `http://localhost:${PORT}`,
   LOCKIN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+  GOOGLE_CLIENT_ID: "client-di-prova",
+  GOOGLE_CLIENT_SECRET: "segreto-di-prova",
   LOCKIN_FAKE_AI: "1",
   LOCKIN_MAIL_DIR: ".dev/mail-test",
 };
