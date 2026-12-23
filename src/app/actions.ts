@@ -70,8 +70,7 @@ export async function updateSchedule(input: { mainTime: string; weekly: number[]
   return attempt(async () => {
     const s = scheduleSchema.parse(input);
     await db.update(profile).set(s).where(eq(profile.userId, m.userId));
-    const exams = await db.select({ id: exam.id }).from(exam).where(and(eq(exam.userId, m.userId), gte(exam.date, m.today))).orderBy(exam.date);
-    for (const e of exams) await replan({ ...m, weekly: s.weekly }, e.id);
+    await replan({ ...m, weekly: s.weekly });
     revalidatePath("/", "layout");
   });
 }
@@ -172,6 +171,7 @@ export async function deleteExam(examId: string): Promise<Result> {
   const r = await attempt(async () => {
     await ownExam(m.userId, examId);
     await db.delete(exam).where(eq(exam.id, examId));
+    await replan(m);
   });
   if (r.error) return r;
   redirect("/esami");

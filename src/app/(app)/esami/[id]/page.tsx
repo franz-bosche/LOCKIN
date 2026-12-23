@@ -9,6 +9,7 @@ import { Preparer } from "@/components/preparer";
 import { ButtonLink, DaysLeft, Notice, Page } from "@/components/ui";
 import { MakePlan, Uploader } from "@/components/uploader";
 import { aiConnection, db, exam, material, task, topic } from "@/db";
+import { missingPages, size } from "@/lib/coverage";
 import { addDays, daysBetween, formatDay, formatMinutes } from "@/lib/time";
 import { requireMember } from "@/lib/user";
 
@@ -31,7 +32,11 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
       .from(topic)
       .where(eq(topic.examId, id))
       .orderBy(asc(topic.position)),
-    db.select({ topicId: task.topicId, day: task.day, kind: task.kind, status: task.status }).from(task).where(eq(task.examId, id)).orderBy(asc(task.day)),
+    db
+      .select({ id: task.id, topicId: task.topicId, day: task.day, kind: task.kind, status: task.status, minutes: task.minutes, part: task.part, parts: task.parts })
+      .from(task)
+      .where(eq(task.examId, id))
+      .orderBy(asc(task.day), asc(task.sort)),
     db.select({ provider: aiConnection.provider }).from(aiConnection).where(eq(aiConnection.userId, user.id)),
   ]);
 
@@ -41,9 +46,16 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
   const rows = topics.map((t) => {
     const mine = tasks.filter((x) => x.topicId === t.id);
     const study = mine.filter((x) => x.kind === "studio");
-    const [next, ...later] = mine.filter((x) => x.status === "da_fare" || x.status === "sospeso");
-    return { ...t, done: study.length > 0 && study.every((x) => x.status === "fatto"), next, later };
+    return { ...t, done: study.length > 0 && study.every((x) => x.status === "fatto"), planned: mine.some((x) => x.status !== "perso") };
   });
+  const titles = new Map(topics.map((t) => [t.id, t.title]));
+  const visible = tasks.filter((x) => x.status !== "perso" && x.day >= today);
+  const agenda = [...new Set(visible.map((x) => x.day))].map((day) => ({ day, items: visible.filter((x) => x.day === day) }));
+  // Solo dei materiali già nel piano: quelli nuovi hanno il loro bottone.
+  const left = materials
+    .filter((m) => planned.has(m.id))
+    .flatMap((m) => missingPages(m.pages, topics.filter((t) => t.source.materialId === m.id).map((t) => t.source)))
+    .reduce((n, r) => n + size(r), 0);
 
   return (
     <Page>
@@ -102,39 +114,51 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
               </Notice>
             </div>
           )}
+          {left > 0 && days > 0 && connection && (
+            <div className="mb-5 space-y-3">
+              <Notice>Il piano è incompleto: {left} pagine sono rimaste fuori.</Notice>
+              <MakePlan examId={id} label="Completa il piano" />
+            </div>
+          )}
           {connection && (
             <div className="mb-5">
               <Preparer topics={rows.filter((t) => !t.prepared && !t.done).slice(0, 2)} />
             </div>
           )}
           <ol>
-            {rows.map((t) => (
-              <li key={t.id} className="border-t-2 border-line">
-                <Link href={`/argomento/${t.id}`} className="flex min-h-11 items-baseline justify-between gap-4 py-3">
-                  <span className="min-w-0">
-                    <span className={`block text-lg leading-snug font-semibold ${t.done ? "text-done" : ""}`}>{t.title}</span>
-                    {t.later.length > 0 && (
-                      <span className="block text-base text-soft">
-                        Poi {t.later.map((x) => `${x.kind === "ripasso" ? "ripasso " : ""}${formatDay(x.day, { weekday: "short", day: "numeric", month: "short" })}`).join(", ")}
-                      </span>
-                    )}
-                  </span>
-                  <span className="shrink-0 text-right text-base text-soft">
-                    {t.next ? (
-                      <>
-                        {t.done && "Ripasso "}
-                        {t.next.day === today ? "oggi" : formatDay(t.next.day, { weekday: "short", day: "numeric", month: "short" })}
-                      </>
-                    ) : t.done ? (
-                      "Chiuso"
-                    ) : (
-                      "Non in piano"
-                    )}
-                  </span>
-                </Link>
+            {agenda.map(({ day, items }) => (
+              <li key={day} className="border-t-2 border-line py-3">
+                <h3 className="text-base text-soft">{day === today ? "Oggi" : formatDay(day, { weekday: "long", day: "numeric", month: "long" })}</h3>
+                <ul>
+                  {items.map((x) => (
+                    <li key={x.id}>
+                      <Link href={`/argomento/${x.topicId}`} className="flex min-h-11 items-baseline justify-between gap-4 py-1">
+                        <span className={`min-w-0 text-lg leading-snug font-semibold ${x.status === "fatto" ? "text-done" : ""}`}>
+                          {x.kind === "ripasso" && "Ripassa: "}
+                          {titles.get(x.topicId)}
+                          {x.parts > 1 && ` (parte ${x.part} di ${x.parts})`}
+                        </span>
+                        <span className="shrink-0 text-base text-soft">{x.status === "fatto" ? "Fatto" : formatMinutes(x.minutes)}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
               </li>
             ))}
           </ol>
+          <details className="mt-6 border-t-2 border-line pt-4">
+            <summary className="min-h-11 cursor-pointer font-semibold">Tutti gli argomenti</summary>
+            <ol>
+              {rows.map((t) => (
+                <li key={t.id} className="border-t-2 border-line">
+                  <Link href={`/argomento/${t.id}`} className="flex min-h-11 items-baseline justify-between gap-4 py-3">
+                    <span className={`min-w-0 leading-snug font-semibold ${t.done ? "text-done" : ""}`}>{t.title}</span>
+                    <span className="shrink-0 text-base text-soft">{t.done ? "Chiuso" : t.planned ? `pagine ${t.source.from}-${t.source.to}` : "Non in piano"}</span>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          </details>
         </section>
       )}
 

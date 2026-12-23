@@ -14,9 +14,9 @@ export const topicsSchema = z.object({
   ),
 });
 export const TOPICS = `Dividi i materiali d'esame in argomenti da studiare, nell'ordine in cui conviene affrontarli.
-Ogni argomento copre un intervallo continuo di pagine di un solo materiale, di solito tra 3 e 25 pagine. Al massimo 40 argomenti.
-Copri tutte le pagine con contenuto da studiare; salta copertine, indici e bibliografie.
-Di ogni pagina vedi solo l'inizio. Stima i minuti sulla quantità e sulla difficoltà: circa 4 minuti a pagina per testo denso, 2 per slide.`;
+Ogni argomento copre un intervallo continuo di pagine di un solo materiale, di solito tra 3 e 25 pagine.
+Copri tutte le pagine indicate, dalla prima all'ultima, senza fermarti ai primi capitoli; salta soltanto copertine, indici e bibliografie.
+Di ogni pagina vedi solo l'inizio. In from e to scrivi il numero tra parentesi quadre, non quello stampato sulla pagina. Stima i minuti sulla quantità e sulla difficoltà: circa 4 minuti a pagina per testo denso, 2 per slide.`;
 
 export const studySchema = z.object({
   summary: z.string().describe("Riassunto in Markdown, 400-900 parole, con titoli ## e termini chiave in grassetto"),

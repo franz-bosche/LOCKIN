@@ -60,7 +60,7 @@ async function withPlan(page: Page, email: string, key = "sk-buona-1234") {
   await expect(page.getByText("5 pagine")).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Crea il piano" }).click();
   await expect(page.getByRole("heading", { name: "Il piano" })).toBeVisible();
-  await expect(page.getByText("Grafi e visite")).toBeVisible();
+  await expect(page.getByText("Grafi e visite").first()).toBeVisible();
 }
 
 const skipTimer = (email: string) =>
@@ -86,7 +86,8 @@ test("dall'iscrizione alla verifica superata", async ({ page }) => {
   await page.goto("/");
   await shot(page, "01-ingresso");
   await withPlan(page, "uno@example.com");
-  await expect(page.getByText(/^Poi .*ripasso /).first()).toBeVisible();
+  const planDays = page.locator("section", { has: page.getByRole("heading", { name: "Il piano" }) }).getByRole("heading", { level: 3 });
+  await expect(planDays).toHaveCount(18);
   await shot(page, "04-esame");
   const moved = new Date(Date.now() + 25 * 86_400_000).toISOString().slice(0, 10);
   await page.getByLabel("Data dell'esame").fill(moved);
@@ -273,4 +274,18 @@ test("è installabile e avvisa quando manca la rete", async ({ page, context, re
   await context.setOffline(true);
   await page.goto("/privacy").catch(() => {});
   await expect(page.getByRole("heading", { name: "Sei senza rete" })).toBeVisible();
+});
+
+test("un piano che lascia fuori dei capitoli si completa", async ({ page }) => {
+  await withPlan(page, "sette@example.com");
+  await sql(
+    `update material set pages = (select jsonb_agg('testo ' || i) from generate_series(1, 200) i) where user_id = (select id from "user" where email = 'sette@example.com')`,
+  );
+  await page.reload();
+  await expect(page.getByText("Il piano è incompleto: 195 pagine sono rimaste fuori.")).toBeVisible();
+  await page.getByRole("button", { name: "Completa il piano" }).click();
+  await expect(page.getByText("Il piano è incompleto")).toBeHidden();
+  await page.getByText("Tutti gli argomenti").click();
+  await expect(page.getByText(/dispensa, pagine \d+-200/).first()).toBeVisible();
+  await shot(page, "15-completo");
 });
