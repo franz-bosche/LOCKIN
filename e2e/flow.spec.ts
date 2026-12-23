@@ -289,3 +289,31 @@ test("un piano che lascia fuori dei capitoli si completa", async ({ page }) => {
   await expect(page.getByText(/dispensa, pagine \d+-200/).first()).toBeVisible();
   await shot(page, "15-completo");
 });
+
+test("studiare in anticipo e non finire non fa perdere la serie", async ({ page }) => {
+  await withPlan(page, "otto@example.com");
+  await page.getByRole("link", { name: "Oggi", exact: true }).click();
+  await page.getByRole("button", { name: "Inizia", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Riassunto" })).toBeVisible();
+  await skipTimer("otto@example.com");
+  await page.reload();
+  await page.getByRole("button", { name: "Ho finito, interrogami" }).click();
+  await answer(page, "giusto, perché dimezza ogni volta");
+  await expect(page.getByRole("heading", { name: "Chiusa" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Torna a oggi" }).click();
+  await expect(page.getByRole("heading", { name: "Hai finito. Vuoi portarti avanti?" })).toBeVisible();
+  await page.getByRole("button", { name: "Porta avanti e inizia" }).click();
+  await expect(page).toHaveURL(/\/sessione\//);
+  await expect(page.getByRole("timer")).toBeVisible();
+
+  await page.goto("/oggi");
+  await expect(page.getByRole("heading", { name: "Portato avanti" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Riprendi/ })).toBeVisible();
+
+  await dayPasses("otto@example.com");
+  await page.goto("/oggi");
+  await expect(page.getByRole("heading", { name: "Ieri hai saltato" })).toHaveCount(0);
+  await expect(page.getByText("Serie di 5 giorni.")).toBeVisible();
+  await expect(page.getByText("Recupero, rimandato")).toHaveCount(0);
+});

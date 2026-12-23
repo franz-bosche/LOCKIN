@@ -1,12 +1,12 @@
 "use server";
 
-import { and, count, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { fsrs, Rating, type Card, type Grade } from "ts-fsrs";
 import { z } from "zod";
-import { aiConnection, db, dayLog, exam, flashcard, material, pause, profile, pushSubscription, topic, user } from "@/db";
+import { aiConnection, db, dayLog, exam, flashcard, material, pause, profile, pushSubscription, task, topic, user } from "@/db";
 import { testKey } from "@/lib/ai/client";
 import { saveConnection } from "@/lib/ai/connection";
 import { AiError } from "@/lib/ai/errors";
@@ -14,6 +14,7 @@ import { isProvider } from "@/lib/ai/providers";
 import { auth } from "@/lib/auth";
 import { UserError } from "@/lib/errors";
 import { isPushEndpoint, pushTo } from "@/lib/notify/push";
+import { EARLY_CARRIED } from "@/lib/streak";
 import { finishTimer, NOT_STARTED, ownExam, replan, setRunning, startSession, type Member } from "@/lib/study";
 import { addDays, isDay, isValidTimeZone, localNow } from "@/lib/time";
 import { requireMember, requireUser } from "@/lib/user";
@@ -201,6 +202,44 @@ export async function beginSession(taskId: string): Promise<Result> {
   const m = await member();
   let id = "";
   const r = await attempt(async () => {
+    id = await startSession(m.userId, taskId);
+  });
+  if (r.error) return r;
+  redirect(`/sessione/${id}`);
+}
+
+export async function startAhead(): Promise<Result> {
+  const m = await member();
+  let id = "";
+  const r = await attempt(async () => {
+    const taskId = await db.transaction(async (tx) => {
+      await tx.select({ userId: profile.userId }).from(profile).where(eq(profile.userId, m.userId)).for("update");
+      const [paused] = await tx
+        .select({ id: pause.id })
+        .from(pause)
+        .where(and(eq(pause.userId, m.userId), lte(pause.from, m.today), gte(pause.to, m.today)))
+        .limit(1);
+      if (paused) throw new UserError("Sei in pausa: riprendi prima di portarti avanti.");
+
+      const todayTasks = await tx
+        .select({ status: task.status })
+        .from(task)
+        .where(and(eq(task.userId, m.userId), eq(task.day, m.today), ne(task.status, "perso")));
+      if (!todayTasks.length) throw new UserError("Oggi non ci sono impegni da chiudere.");
+      if (todayTasks.some((t) => t.status !== "fatto")) throw new UserError("Chiudi prima gli impegni di oggi.");
+
+      const [next] = await tx
+        .select({ id: task.id })
+        .from(task)
+        .innerJoin(exam, eq(exam.id, task.examId))
+        .where(and(eq(task.userId, m.userId), gt(task.day, m.today), eq(task.status, "da_fare"), gt(exam.date, m.today)))
+        .orderBy(asc(task.day), asc(exam.date), asc(task.sort))
+        .limit(1);
+      if (!next) throw new UserError("Non ci sono altri impegni da anticipare.");
+
+      await tx.update(task).set({ day: m.today, carried: EARLY_CARRIED }).where(and(eq(task.id, next.id), eq(task.userId, m.userId)));
+      return next.id;
+    });
     id = await startSession(m.userId, taskId);
   });
   if (r.error) return r;

@@ -3,6 +3,7 @@ import { and, eq, gt, gte, lte } from "drizzle-orm";
 import { db, dayLog, exam, notification, pause, profile, studySession, user } from "@/db";
 import { closeUserDays } from "../days";
 import { baseUrl, emailEnabled } from "../env";
+import { isEarly } from "../streak";
 import { tasksForToday } from "../study";
 import { addDays, localNow } from "../time";
 import { reminderFooter, sendMail } from "./email";
@@ -46,7 +47,7 @@ async function remind(row: Row, now: Date, send: Deliver) {
     minutes,
     mainTime: p.mainTime,
     paused: pauses.length > 0,
-    open: tasks.filter((t) => t.status !== "fatto"),
+    open: tasks.filter((t) => t.status !== "fatto" && !isEarly(t)),
     startedToday: sessions.some((s) => localNow(s.at, timeZone).day === day),
     skippedYesterday: yesterday[0]?.outcome === "saltato",
     examToday: exams[0]?.name ?? null,
