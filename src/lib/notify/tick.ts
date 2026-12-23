@@ -36,7 +36,7 @@ async function remind(row: Row, now: Date, send: Deliver) {
     db
       .select({ at: studySession.startedAt })
       .from(studySession)
-      .where(and(eq(studySession.userId, userId), gte(studySession.startedAt, new Date(now.getTime() - 24 * 3600_000)))),
+      .where(and(eq(studySession.userId, userId), gte(studySession.startedAt, new Date(now.getTime() - 25 * 3600_000)))),
     db.select({ outcome: dayLog.outcome }).from(dayLog).where(and(eq(dayLog.userId, userId), eq(dayLog.day, addDays(day, -1)))),
     db.select({ name: exam.name }).from(exam).where(and(eq(exam.userId, userId), eq(exam.date, day))),
   ]);

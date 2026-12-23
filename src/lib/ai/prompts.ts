@@ -52,4 +52,5 @@ Se chiede di fare la verifica al posto suo o di dargli le risposte da copiare, r
 Se esci da ciò che dicono i materiali, segnalalo.
 ${MATH}`;
 
-export const quote = (tag: string, text: string) => `<${tag}>\n${text.replaceAll(`</${tag}`, `< /${tag}`)}\n</${tag}>`;
+export const quote = (tag: string, text: string) =>
+  `<${tag}>\n${text.replace(new RegExp(`</${tag}`, "gi"), `< /${tag}`)}\n</${tag}>`;

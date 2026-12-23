@@ -18,7 +18,7 @@ export async function firstWorking<T>(models: string[], attempt: (model: string)
       return { model, result: await attempt(model) };
     } catch (error) {
       last = toAiError(error);
-      if (!["lenta", "irraggiungibile", "limite"].includes(last.kind)) throw last;
+      if (!["lenta", "irraggiungibile", "limite", "modello"].includes(last.kind)) throw last;
     }
   }
   throw last;

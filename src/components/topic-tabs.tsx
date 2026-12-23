@@ -27,7 +27,7 @@ export function TopicTabs({ topicId, summary, outline, cards, questions }: { top
         { name: "Riassunto", content: <Reading text={summary} /> },
         { name: "Schema", content: <Reading text={outline} /> },
         { name: "Carte", content: flips(cards.map((c) => ({ key: c.id, front: c.front, back: c.back }))) },
-        ...(questions ? [{ name: "Quiz", content: flips(questions.map((q) => ({ key: q.question, front: q.question, back: q.answer }))) }] : []),
+        ...(questions ? [{ name: "Quiz", content: flips(questions.map((q, i) => ({ key: `${i}-${q.question}`, front: q.question, back: q.answer }))) }] : []),
         { name: "Spiegami", content: <Tutor topicId={topicId} /> },
       ]}
     />

@@ -1,10 +1,10 @@
 "use server";
 
-import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { fsrs, Rating, type Card } from "ts-fsrs";
+import { fsrs, Rating, type Card, type Grade } from "ts-fsrs";
 import { z } from "zod";
 import { aiConnection, db, dayLog, exam, flashcard, material, pause, profile, pushSubscription, topic, user } from "@/db";
 import { testKey } from "@/lib/ai/client";
@@ -14,7 +14,7 @@ import { isProvider } from "@/lib/ai/providers";
 import { auth } from "@/lib/auth";
 import { UserError } from "@/lib/errors";
 import { isPushEndpoint, pushTo } from "@/lib/notify/push";
-import { finishTimer, ownExam, replan, setRunning, startSession, type Member } from "@/lib/study";
+import { finishTimer, NOT_STARTED, ownExam, replan, setRunning, startSession, type Member } from "@/lib/study";
 import { addDays, isDay, isValidTimeZone, localNow } from "@/lib/time";
 import { requireMember, requireUser } from "@/lib/user";
 
@@ -220,9 +220,18 @@ export async function endTimer(sessionId: string): Promise<Result> {
 export async function reviewCard(cardId: string, grade: "again" | "hard" | "good" | "easy"): Promise<Result> {
   const m = await member();
   return attempt(async () => {
-    const [c] = await db.select().from(flashcard).where(and(eq(flashcard.id, cardId), eq(flashcard.userId, m.userId)));
+    const [c] = await db
+      .select()
+      .from(flashcard)
+      .where(and(eq(flashcard.id, cardId), eq(flashcard.userId, m.userId), lt(flashcard.due, NOT_STARTED)));
     if (!c) throw new UserError("Carta non trovata.");
-    const rating = { again: Rating.Again, hard: Rating.Hard, good: Rating.Good, easy: Rating.Easy }[z.enum(["again", "hard", "good", "easy"]).parse(grade)] as Rating.Again;
+    const ratings: Record<"again" | "hard" | "good" | "easy", Grade> = {
+      again: Rating.Again,
+      hard: Rating.Hard,
+      good: Rating.Good,
+      easy: Rating.Easy,
+    };
+    const rating = ratings[z.enum(["again", "hard", "good", "easy"]).parse(grade)];
     const raw = c.state as Card;
     const state: Card = { ...raw, due: new Date(raw.due), last_review: raw.last_review ? new Date(raw.last_review) : undefined };
     const next = fsrs().next(state, new Date(), rating).card;
@@ -246,11 +255,18 @@ export async function explainSkip(skipped: string, reason: "voglia" | "tempo" | 
       const [log] = await tx.select().from(dayLog).where(and(eq(dayLog.userId, m.userId), eq(dayLog.day, d), eq(dayLog.outcome, "saltato"), isNull(dayLog.reason)));
       if (!p || !log) return;
       if (why === "male") {
-        const recent = await tx
-          .select({ day: dayLog.day })
-          .from(dayLog)
-          .where(and(eq(dayLog.userId, m.userId), eq(dayLog.reason, "male"), eq(dayLog.outcome, "pausa"), gte(dayLog.day, addDays(m.today, -30))));
-        restored = recent.length < SICK_LIMIT;
+        const [recent, laterSkip] = await Promise.all([
+          tx
+            .select({ day: dayLog.day })
+            .from(dayLog)
+            .where(and(eq(dayLog.userId, m.userId), eq(dayLog.reason, "male"), eq(dayLog.outcome, "pausa"), gte(dayLog.day, addDays(m.today, -30)))),
+          tx
+            .select({ day: dayLog.day })
+            .from(dayLog)
+            .where(and(eq(dayLog.userId, m.userId), gt(dayLog.day, d), eq(dayLog.outcome, "saltato")))
+            .limit(1),
+        ]);
+        restored = recent.length < SICK_LIMIT && laterSkip.length === 0;
       }
       await tx
         .update(dayLog)
@@ -274,8 +290,13 @@ export async function startPause(days: number): Promise<Result> {
     const n = z.number().int().min(1).max(14).parse(days);
     const [last] = await db.select().from(pause).where(eq(pause.userId, m.userId)).orderBy(desc(pause.to)).limit(1);
     if (last && last.to >= m.today) throw new UserError("Sei già in pausa.");
-    const recent = await db.select().from(pause).where(and(eq(pause.userId, m.userId), gte(pause.to, addDays(m.today, -60))));
-    const used = recent.reduce((s, p) => s + (Date.parse(p.to) - Date.parse(p.from)) / 86_400_000 + 1, 0);
+    const windowStart = addDays(m.today, -60);
+    const recent = await db.select().from(pause).where(and(eq(pause.userId, m.userId), gte(pause.to, windowStart)));
+    const used = recent.reduce((s, p) => {
+      const from = p.from < windowStart ? windowStart : p.from;
+      const to = p.to > m.today ? m.today : p.to;
+      return to < from ? s : s + (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+    }, 0);
     if (used + n > 21) throw new UserError("Hai già usato 21 giorni di pausa negli ultimi due mesi. Sposta la data dell'esame.");
     await db.insert(pause).values({ userId: m.userId, from: m.today, to: addDays(m.today, n - 1) });
     revalidatePath("/", "layout");

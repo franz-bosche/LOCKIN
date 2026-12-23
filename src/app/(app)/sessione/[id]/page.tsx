@@ -74,8 +74,8 @@ export default async function SessionPage({ params }: PageProps<"/sessione/[id]"
       </p>
       {s.photoNote && <p className="mb-8 border-l-4 border-line pl-3">{s.photoNote}</p>}
       <ol className="mb-10">
-        {(s.checks ?? []).map((c) => (
-          <li key={c.question} className="border-t-2 border-line py-5">
+        {(s.checks ?? []).map((c, i) => (
+          <li key={`${i}-${c.question}`} className="border-t-2 border-line py-5">
             <h2 className="heading mb-2">
               <Line text={c.question} />
             </h2>

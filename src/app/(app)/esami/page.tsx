@@ -31,7 +31,14 @@ export default async function Exams() {
                 {formatDay(e.date, { day: "numeric", month: "long", year: "numeric" })}. {e.total ? `${e.done} impegni chiusi su ${e.total}` : "Manca il piano"}
               </span>
             </span>
-            {e.date >= today && <span className="text-5xl leading-none font-extrabold tabular-nums [font-stretch:70%]" aria-label={`${daysBetween(today, e.date)} giorni`}>{daysBetween(today, e.date)}</span>}
+            {e.date >= today && (() => {
+              const d = daysBetween(today, e.date);
+              return (
+                <span className="text-5xl leading-none font-extrabold tabular-nums [font-stretch:70%]" aria-label={`${d} ${d === 1 ? "giorno" : "giorni"}`}>
+                  {d}
+                </span>
+              );
+            })()}
           </Link>
         </li>
       ))}

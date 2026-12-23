@@ -24,8 +24,8 @@ export async function GET(request: NextRequest) {
       signal: AbortSignal.timeout(15_000),
     });
     const { key } = (await response.json()) as { key?: unknown };
-    if (!response.ok || typeof key !== "string") return back("errore");
-    await saveConnection(user.id, { provider: "openrouter", apiKey: key, model: PROVIDERS.openrouter.model });
+    if (!response.ok || typeof key !== "string" || !key.trim()) return back("errore");
+    await saveConnection(user.id, { provider: "openrouter", apiKey: key.trim(), model: PROVIDERS.openrouter.model });
     return back("ok");
   } catch {
     return back("errore");

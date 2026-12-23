@@ -16,7 +16,7 @@ const TOPICS_BUDGET = 60_000;
 const STUDY_BUDGET = 60_000;
 const MAX_TOPICS = 40;
 /** Le flashcard restano fuori dal ripasso finché l'argomento non è stato studiato. */
-const NOT_STARTED = new Date("9999-01-01T00:00:00Z");
+export const NOT_STARTED = new Date("9999-01-01T00:00:00Z");
 const PREPARING_TIMEOUT_MS = 5 * 60_000;
 const MAX_STRETCH_SECONDS = 3 * 3600;
 
