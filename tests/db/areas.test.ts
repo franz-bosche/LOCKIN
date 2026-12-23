@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, expect, it } from "vitest";
-import { activity, area, db, profile, user } from "@/db";
+import { activity, area, db, exam, notification, profile, user } from "@/db";
 import { addSet, finishActivity, loadArea, ownActivity, pastWorkouts, removeSet, setActivityRunning, startActivity } from "@/lib/areas-db";
+import { runTick } from "@/lib/notify/tick";
 import { parseSheet } from "@/lib/gym";
 import { addDays, localNow, weekday } from "@/lib/time";
 
@@ -90,4 +91,35 @@ it("con la scheda: serie segnate una volta sola, chiusura solo se bastano, poi t
   await expect(addSet("a", id, 0, 2, set)).rejects.toThrow("già chiuso");
   expect(await pastWorkouts("a", "palestra")).toMatchObject([{ day: today, log: [{ name: "Panca", done: [set, { kg: 62.5, reps: 6 }] }] }]);
   expect((await loadArea("a", "palestra", today))!.next!.name).toBe("B");
+});
+
+it("sotto esame l'allenamento è più corto, e il giorno dell'esame non è un salto", async () => {
+  await gym({ sheet: parseSheet("Panca 5x8").workouts, streak: 4, best: 4 });
+  const [e] = await db.insert(exam).values({ userId: "a", name: "Algoritmi", date: addDays(today, 15) }).returning();
+  expect(await loadArea("a", "palestra", today)).toMatchObject({ near: null, todayMinutes: 60, state: "previsto" });
+  await db.update(exam).set({ date: addDays(today, 14) }).where(eq(exam.id, e!.id));
+  expect(await loadArea("a", "palestra", today)).toMatchObject({ near: { name: "Algoritmi", daysLeft: 14 }, todayMinutes: 35, minutes: 60 });
+  const id = await startActivity("a", "palestra", today);
+  expect(await ownActivity("a", id)).toMatchObject({ minutes: 35, log: [{ sets: 3 }] });
+
+  await db.delete(activity);
+  await db.update(exam).set({ date: today });
+  expect((await loadArea("a", "palestra", today))!.state).toBe("esame");
+  expect(await loadArea("a", "palestra", addDays(today, 1))).toMatchObject({ streak: 4, recoverOn: null });
+});
+
+it("il controllo periodico manda gli avvisi della palestra una volta sola, uno per giro", async () => {
+  await gym({ openFrom: addDays(today, -1), days: [weekday(addDays(today, -1))], streak: 2 });
+  await db.delete(notification);
+  const sent: string[] = [];
+  const send = async (_: unknown, r: { key: string }) => void sent.push(r.key.split(":")[0]!);
+  const hour = (h: number, m = 0) => Array.from({ length: 4 }, (_, i) => new Date(`${today}T${String(h - i).padStart(2, "0")}:${String(m).padStart(2, "0")}:00Z`)).find((d) => localNow(d, "Europe/Rome").minutes === h * 60 + m)!;
+  await Promise.all([runTick(hour(9), send), runTick(hour(9), send)]);
+  await runTick(hour(9, 15), send);
+  expect(sent).toEqual(["palestra-salto"]);
+  // Oggi è il primo giorno libero: tocca al recupero.
+  await runTick(hour(17, 30), send);
+  await runTick(hour(18, 30), send);
+  await runTick(hour(21), send);
+  expect(sent).toEqual(["palestra-salto", "palestra-prima", "palestra-ritardo", "sera"]);
 });

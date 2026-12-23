@@ -10,6 +10,10 @@ export type Moment = {
   startedToday: boolean;
   skippedYesterday: boolean;
   examToday: string | null;
+  /** L'allenamento di oggi, se previsto e non ancora chiuso. */
+  gym: { title: string; time: string; started: boolean } | null;
+  /** L'allenamento saltato ieri e quando si recupera. */
+  gymSkipped: { recoverOn: Day | null } | null;
 };
 export type Reminder = { key: string; title: string; body: string; url: string; email: boolean };
 
@@ -26,40 +30,54 @@ const COPY = {
   late: ["L'orario l'hai scelto tu. È passato.", "Dovevi aver già iniziato. Ogni minuto lo ripaghi stasera.", "Il timer è fermo a zero. Aprilo."],
   evening: ["La giornata sta finendo e questo è ancora aperto.", "Se non lo chiudi adesso, domani ne hai due.", "Stasera lo fai, o domani riparti da zero."],
   skipped: ["Ieri hai saltato. La serie è a zero e l'arretrato è il primo di oggi.", "Ieri non hai chiuso. Oggi parti da lì, prima di tutto il resto."],
+  gymBefore: ["Tra mezz'ora ci si allena. Prepara la borsa adesso.", "Mezz'ora e si parte. Finisci qui e muoviti.", "Tra mezz'ora sei in palestra. Niente trattative."],
+  gymLate: ["L'orario l'hai scelto tu. È passato.", "Il timer dell'allenamento è fermo a zero. Aprilo.", "Anche corto, ma si fa. Vai."],
+  gymEvening: ["La giornata sta finendo e l'allenamento è ancora lì.", "Se salti stasera, la serie riparte da zero.", "C'è ancora tempo per farlo. Per poco."],
 } as const;
 
 const pick = (lines: readonly string[], day: Day) => lines[Number(day.slice(-2)) % lines.length]!;
 
-/** Al massimo un avviso per volta. Il controllo gira ogni 15 minuti e può tardare, quindi ogni finestra è larga. */
-export function reminderFor(m: Moment): Reminder | null {
-  if (m.minutes < 7 * 60 || m.minutes >= QUIET) return null;
+/**
+ * Gli avvisi adatti a questo momento, dal più importante: prima lo studio, poi la palestra. Se ne manda uno per volta.
+ * Il controllo gira ogni 15 minuti e può tardare, quindi ogni finestra è larga.
+ */
+export function remindersFor(m: Moment): Reminder[] {
+  if (m.minutes < 7 * 60 || m.minutes >= QUIET) return [];
   if (m.examToday && m.minutes < 12 * 60) {
-    return { key: `esame:${m.day}`, title: `Oggi ${m.examToday}`, body: "Il lavoro è fatto. Vai e prenditelo.", url: "/oggi", email: false };
+    return [{ key: `esame:${m.day}`, title: `Oggi ${m.examToday}`, body: "Il lavoro è fatto. Vai e prenditelo.", url: "/oggi", email: false }];
   }
-  const first = m.open[0];
-  if (m.paused || !first) return null;
+  if (m.paused) return [];
 
-  const main = parseTime(m.mainTime);
-  if (!m.startedToday && m.minutes >= main - LEAD && m.minutes < main) {
-    return { key: `prima:${m.day}`, title: `${m.mainTime}: ${first.title}`, body: pick(COPY.before, m.day), url: "/oggi", email: false };
-  }
-  if (!m.startedToday && m.minutes >= main + LATE_FROM && m.minutes < main + LATE_TO) {
-    return { key: `ritardo:${m.day}`, title: "Non hai iniziato", body: `${pick(COPY.late, m.day)} ${first.title}.`, url: "/oggi", email: false };
-  }
+  const out: Reminder[] = [];
+  const push = (key: string, title: string, body: string, email = false) => out.push({ key: `${key}:${m.day}`, title, body, url: "/oggi", email });
+  const phase = (time: string) => {
+    const at = parseTime(time);
+    if (m.minutes >= at - LEAD && m.minutes < at) return "prima";
+    return m.minutes >= at + LATE_FROM && m.minutes < at + LATE_TO ? "ritardo" : null;
+  };
+
+  const first = m.open[0];
+  const study = first && !m.startedToday ? phase(m.mainTime) : null;
+  if (study === "prima") push("prima", `${m.mainTime}: ${first!.title}`, pick(COPY.before, m.day));
+  if (study === "ritardo") push("ritardo", "Non hai iniziato", `${pick(COPY.late, m.day)} ${first!.title}.`);
+
+  const gym = m.gym && !m.gym.started ? phase(m.gym.time) : null;
+  if (gym === "prima") push("palestra-prima", `${m.gym!.time}: ${m.gym!.title}`, pick(COPY.gymBefore, m.day));
+  if (gym === "ritardo") push("palestra-ritardo", "Non ti stai allenando", pick(COPY.gymLate, m.day));
+
   if (m.minutes >= EVENING) {
-    const n = m.open.length;
-    return {
-      key: `sera:${m.day}`,
-      title: n === 1 ? `Manca ancora: ${first.title}` : `Mancano ancora ${n} impegni`,
-      body: pick(COPY.evening, m.day),
-      url: "/oggi",
-      email: true,
-    };
+    // Quello che ha già un avviso suo in questo momento, o un orario ancora da venire, qui non si ripete.
+    const left = [...(study ? [] : m.open), ...(m.gym && !gym && m.minutes >= parseTime(m.gym.time) + LATE_FROM ? [m.gym] : [])];
+    if (left.length) push("sera", left.length === 1 ? `Manca ancora: ${left[0]!.title}` : `Mancano ancora ${left.length} impegni`, pick(!study && m.open.length ? COPY.evening : COPY.gymEvening, m.day), true);
+  } else if (m.minutes >= MORNING && m.minutes < 14 * 60) {
+    if (m.skippedYesterday && first && !study) push("salto", "Ieri hai saltato", pick(COPY.skipped, m.day), true);
+    if (m.gymSkipped && !gym) {
+      const { recoverOn } = m.gymSkipped;
+      const when = recoverOn ? ` Lo recuperi ${recoverOn === m.day ? "oggi" : formatDay(recoverOn)}.` : "";
+      push("palestra-salto", "Ieri niente allenamento", `La serie è a zero.${when}`);
+    }
   }
-  if (m.skippedYesterday && m.minutes >= MORNING && m.minutes < 14 * 60) {
-    return { key: `salto:${m.day}`, title: "Ieri hai saltato", body: pick(COPY.skipped, m.day), url: "/oggi", email: true };
-  }
-  return null;
+  return out;
 }
 
 export const reminderSubject = (r: Reminder, day: Day) => `${r.title} (${formatDay(day, { day: "numeric", month: "long" })})`;

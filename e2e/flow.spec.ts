@@ -691,6 +691,12 @@ test("studio e palestra insieme: due cose in Oggi e un timer alla volta", async 
   const card = page.getByRole("region", { name: "Palestra" });
   await expect(card).toBeVisible();
   await shot(page, "35-oggi-insieme");
+  await sql(`update exam set date = (now() at time zone 'Europe/Rome')::date + 9 where user_id = ${user}`);
+  await sql(`update area set days = '[0,1,2,3,4,5,6]' where user_id = ${user}`);
+  await page.reload();
+  await expect(card.getByText("Versione corta: tra 9 giorni hai Algoritmi e strutture dati.")).toBeVisible();
+  await expect(card.getByText("Alle 23:58, 35 min.")).toBeVisible();
+  await shot(page, "51-sotto-esame");
 
   await page.getByRole("button", { name: "Inizia", exact: true }).click();
   await expect(page.getByRole("button", { name: "Ho finito, interrogami" })).toBeVisible();

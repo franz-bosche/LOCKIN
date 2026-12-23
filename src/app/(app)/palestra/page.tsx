@@ -10,7 +10,7 @@ import { requireMember } from "@/lib/user";
 
 export const metadata: Metadata = { title: "Palestra" };
 
-const RULE = "Se salti, la serie va a zero e l'allenamento slitta al primo giorno libero. Mai due nello stesso giorno.";
+const RULE = "Se salti, la serie va a zero e l'allenamento slitta al primo giorno libero. Mai due nello stesso giorno. Negli ultimi 14 giorni prima di un esame gli allenamenti si accorciano da soli.";
 
 export default async function Gym() {
   const { user, today } = await requireMember();

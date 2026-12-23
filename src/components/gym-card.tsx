@@ -18,6 +18,7 @@ export function GymCard({ gym, today, paused, main = false }: { gym: Gym; today:
   const best = Math.max(gym.best, streak);
   const next = formatDay(nextAreaDay(gym, today));
 
+  const short = Boolean(gym.near?.daysLeft) && due && !done && !running && !paused;
   const plan = gym.next ? `${gym.next.name}. ` : "";
   const title = done ? "Allenamento fatto" : running ? "Allenamento in corso" : paused ? "Allenamenti in pausa" : due ? "Allenamento" : "Oggi riposo";
   const detail = done
@@ -26,18 +27,25 @@ export function GymCard({ gym, today, paused, main = false }: { gym: Gym; today:
       ? `${open.workout ? `${open.workout}. ` : ""}Il timer ti aspetta.`
       : paused
         ? "Riprendono quando finisce la pausa."
-        : gym.state === "recupero"
-          ? `${plan}Recupero di quello saltato, ${formatMinutes(gym.minutes)}.`
-          : gym.state === "facoltativo"
-            ? `${plan}L'orario di oggi è passato: se lo fai conta, se no si parte ${next}.`
-            : due
-              ? `${plan}Alle ${gym.time}, ${formatMinutes(gym.minutes)}.`
-              : `Il prossimo è ${next}.`;
+        : gym.state === "esame"
+          ? "Oggi hai l'esame: se ti alleni conta, se no non è un salto."
+          : gym.state === "recupero"
+            ? `${plan}Recupero di quello saltato, ${formatMinutes(gym.todayMinutes)}.`
+            : gym.state === "facoltativo"
+              ? `${plan}L'orario di oggi è passato: se lo fai conta, se no si parte ${next}.`
+              : due
+                ? `${plan}Alle ${gym.time}, ${formatMinutes(gym.todayMinutes)}.`
+                : `Il prossimo è ${next}.`;
 
   return (
     <section aria-label="Palestra" className={main ? "mt-10" : "mt-12 border-t-2 border-line pt-8"}>
       <h2 className={`${main ? "title" : "heading"} ${done ? "text-done" : ""}`}>{title}</h2>
       <p className="mt-2">{detail}</p>
+      {short && (
+        <p className="mt-1">
+          Versione corta: {gym.near!.daysLeft === 1 ? "domani hai" : `tra ${gym.near!.daysLeft} giorni hai`} {gym.near!.name}.
+        </p>
+      )}
       <p className="mt-1 text-soft">
         {streak ? `Serie di ${streak} ${streak === 1 ? "allenamento" : "allenamenti"}.` : "Serie a zero."}
         {best > 0 && ` Record ${best}.`}{" "}
