@@ -510,7 +510,7 @@ test("simulazione d'esame: avvia, il timer continua dopo reload, consegna, voto 
   expect(retryBoxes).toHaveLength(6);
   for (const box of retryBoxes) await box.fill("giusto");
   await page.getByRole("button", { name: "Consegna simulazione" }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByText("Le risposte restano in questa pagina: riprova la correzione.")).toBeVisible();
 
   await page.unroute("**/api/simulazione/salva");
   await page.unroute("**/api/ai/simulazione");
