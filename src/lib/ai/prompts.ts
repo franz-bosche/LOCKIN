@@ -1,0 +1,55 @@
+import { z } from "zod";
+
+// Limiti stringenti stanno nel codice, non negli schemi: alcuni fornitori rifiutano minLength e simili.
+
+export const topicsSchema = z.object({
+  topics: z.array(
+    z.object({
+      title: z.string().describe("Titolo breve e specifico, massimo 60 caratteri"),
+      material: z.number().describe("Numero del materiale, come indicato nel testo"),
+      from: z.number().describe("Prima pagina"),
+      to: z.number().describe("Ultima pagina"),
+      minutes: z.number().describe("Minuti realistici per studiarlo bene, tra 20 e 180"),
+    }),
+  ),
+});
+export const TOPICS = `Dividi i materiali d'esame in argomenti da studiare, nell'ordine in cui conviene affrontarli.
+Ogni argomento copre un intervallo continuo di pagine di un solo materiale, di solito tra 3 e 25 pagine. Al massimo 40 argomenti.
+Copri tutte le pagine con contenuto da studiare; salta copertine, indici e bibliografie.
+Di ogni pagina vedi solo l'inizio. Stima i minuti sulla quantità e sulla difficoltà: circa 4 minuti a pagina per testo denso, 2 per slide.`;
+
+export const studySchema = z.object({
+  summary: z.string().describe("Riassunto in Markdown, 400-900 parole, con titoli ## e termini chiave in grassetto"),
+  outline: z.string().describe("Schema in Markdown: solo elenchi puntati annidati"),
+  cards: z.array(z.object({ front: z.string(), back: z.string() })).describe("Da 8 a 12 flashcard: domanda secca, risposta di 1-2 frasi"),
+  questions: z
+    .array(z.object({ question: z.string(), answer: z.string() }))
+    .describe("8 domande aperte da esame orale con la risposta attesa in 2-3 frasi"),
+});
+/** Come scrivere le formule, uguale per tutti i testi che poi si vedono nell'app. */
+const MATH = "Scrivi ogni formula in LaTeX tra dollari: $x^2$ nel testo, $$ su righe proprie per quelle lunghe. Non usare i dollari per altro.";
+
+export const STUDY = `Prepara il materiale di studio per un singolo argomento.
+Le domande devono far capire se lo studente ha capito, non se ricorda una parola: chiedi di spiegare, confrontare, applicare. Copri parti diverse dell'argomento.
+${MATH}`;
+
+export const checkSchema = z.object({
+  results: z
+    .array(z.object({ ok: z.boolean(), note: z.string().describe("Una frase: cosa manca o cosa è sbagliato; se è giusta, cosa la rende giusta") }))
+    .describe("Un risultato per domanda, nello stesso ordine"),
+  photo: z.enum(["pertinente", "non_pertinente", "assente"]),
+  photoNote: z.string().describe("Una frase su cosa si vede nella foto, vuota se assente"),
+});
+export const CHECK = `Correggi come un professore esigente ma onesto.
+Una risposta è giusta se contiene il concetto centrale, anche con parole diverse o errori di battitura. È sbagliata se è vaga, vuota, fuori tema o ripete la domanda.
+Critica la risposta, mai la persona. Se c'è una foto, di' se mostra appunti o materiale coerenti con l'argomento.`;
+
+export const photoSchema = z.object({ pages: z.array(z.string()).describe("Il testo di ogni foto, nello stesso ordine") });
+export const PHOTO = `Trascrivi fedelmente gli appunti in queste foto, una stringa per foto. Descrivi in breve schemi e grafici tra parentesi quadre. Scrivi [illeggibile] dove non si legge.`;
+
+export const TUTOR = `Spiega allo studente l'argomento che sta studiando. Parti dalle basi, usa un esempio pratico, resta sotto le 200 parole salvo richiesta.
+Se chiede di fare la verifica al posto suo o di dargli le risposte da copiare, rifiuta in una frase e fagli una domanda che lo porti a ragionare.
+Se esci da ciò che dicono i materiali, segnalalo.
+${MATH}`;
+
+export const quote = (tag: string, text: string) => `<${tag}>\n${text.replaceAll(`</${tag}`, `< /${tag}`)}\n</${tag}>`;

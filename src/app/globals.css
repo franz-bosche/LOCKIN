@@ -1,0 +1,190 @@
+@import "tailwindcss";
+@import "@fontsource-variable/archivo/standard.css";
+
+/*
+ * Un solo sfondo, che cambia con la situazione: vino quando sei in regola, rosso pieno quando devi qualcosa.
+ * I componenti usano solo questi ruoli, mai i colori diretti.
+ */
+:root {
+  --bg: #1c0a0e;
+  --slab: #33141a;
+  --fg: #f6e9e4;
+  --soft: #cfaea8;
+  --line: #5b2a32;
+  --alarm: #ff5a66;
+  --done: #a5dcff;
+  --action: #f6e9e4;
+  --on-action: #1c0a0e;
+}
+html:has([data-field="debito"]) {
+  --bg: #ff2e3f;
+  --slab: #e01b2e;
+  --fg: #1c0a0e;
+  --soft: #3a060d;
+  --line: #a80f1f;
+  --alarm: #1c0a0e;
+  --done: #1c0a0e;
+  --action: #1c0a0e;
+  --on-action: #f6e9e4;
+}
+
+@theme inline {
+  --font-sans: "Archivo Variable", "Arial Narrow", Arial, sans-serif;
+  --color-bg: var(--bg);
+  --color-slab: var(--slab);
+  --color-fg: var(--fg);
+  --color-soft: var(--soft);
+  --color-line: var(--line);
+  --color-alarm: var(--alarm);
+  --color-done: var(--done);
+  --color-action: var(--action);
+  --color-on-action: var(--on-action);
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--fg);
+    color-scheme: dark;
+    transition: background-color 0.3s;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    min-height: 100dvh;
+    font-size: 1.0625rem;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 3px solid var(--fg);
+    outline-offset: 3px;
+  }
+  button,
+  summary,
+  label {
+    touch-action: manipulation;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .title {
+    font-size: clamp(2.5rem, 10vw, 4.25rem);
+    line-height: 0.95;
+    font-weight: 850;
+    font-stretch: 70%;
+    letter-spacing: -0.015em;
+  }
+  .heading {
+    font-size: 1.5rem;
+    line-height: 1.15;
+    font-weight: 780;
+    font-stretch: 82%;
+  }
+  .field {
+    width: 100%;
+    min-height: 3.25rem;
+    padding: 0.75rem 1rem;
+    background: var(--slab);
+    color: var(--fg);
+    border: 2px solid var(--line);
+    font-size: 1.0625rem;
+  }
+  .field::placeholder {
+    color: var(--soft);
+  }
+  .field:focus {
+    border-color: var(--fg);
+    outline: none;
+  }
+
+  /* Il numero dei giorni si allarga e si appesantisce mentre l'esame si avvicina. --p va da 0 (lontano) a 1 (domani). */
+  .pressure {
+    container-type: inline-size;
+  }
+  .pressure > span {
+    display: block;
+    font-size: min(calc(150cqw / (var(--digits) * (0.62 + 0.55 * var(--p)))), 26rem);
+    line-height: 0.76;
+    font-weight: calc(250 + 650 * var(--p));
+    font-stretch: calc(62% + 63% * var(--p));
+    letter-spacing: -0.04em;
+    padding-block: 0.04em;
+    margin-left: -0.05em;
+  }
+
+  .reading h2 {
+    font-size: 1.375rem;
+    font-weight: 780;
+    font-stretch: 82%;
+    margin: 2rem 0 0.5rem;
+  }
+  .reading h3 {
+    font-weight: 700;
+    margin: 1.5rem 0 0.25rem;
+  }
+  .reading > :first-child {
+    margin-top: 0;
+  }
+  .reading p {
+    margin: 0.75rem 0;
+  }
+  .reading ul,
+  .reading ol {
+    margin: 0.75rem 0;
+    padding-left: 1.25rem;
+    list-style: square;
+  }
+  .reading ol {
+    list-style: decimal;
+  }
+  .reading li {
+    margin: 0.3rem 0;
+  }
+  .reading li > ul {
+    margin: 0.3rem 0;
+  }
+  .reading strong {
+    font-weight: 800;
+    color: var(--fg);
+  }
+  .reading table {
+    display: block;
+    overflow-x: auto;
+    margin: 1rem 0;
+    border-collapse: collapse;
+  }
+  .reading th,
+  .reading td {
+    padding: 0.5rem 0.75rem;
+    border: 2px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+  /* Le formule lunghe scorrono da sole, senza allargare la pagina. */
+  .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-block: 0.25rem;
+  }
+  .reading pre {
+    overflow-x: auto;
+    background: var(--slab);
+    padding: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

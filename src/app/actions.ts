@@ -1,0 +1,316 @@
+"use server";
+
+import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { fsrs, Rating, type Card } from "ts-fsrs";
+import { z } from "zod";
+import { aiConnection, db, dayLog, exam, flashcard, material, pause, profile, pushSubscription, topic, user } from "@/db";
+import { testKey } from "@/lib/ai/client";
+import { saveConnection } from "@/lib/ai/connection";
+import { AiError } from "@/lib/ai/errors";
+import { isProvider } from "@/lib/ai/providers";
+import { auth } from "@/lib/auth";
+import { UserError } from "@/lib/errors";
+import { isPushEndpoint, pushTo } from "@/lib/notify/push";
+import { finishTimer, ownExam, replan, setRunning, startSession, type Member } from "@/lib/study";
+import { addDays, isDay, isValidTimeZone, localNow } from "@/lib/time";
+import { requireMember, requireUser } from "@/lib/user";
+
+export type Result = { error?: string };
+
+const TRY_AGAIN = "Qualcosa si è rotto da parte nostra. Riprova.";
+
+async function attempt(run: () => Promise<unknown>): Promise<Result> {
+  try {
+    await run();
+    return {};
+  } catch (error) {
+    if (error instanceof UserError || error instanceof AiError) return { error: error.message };
+    if (error instanceof z.ZodError) return { error: error.issues[0]?.message ?? "Dati non validi." };
+    console.error(error);
+    return { error: TRY_AGAIN };
+  }
+}
+
+async function member(): Promise<Member> {
+  const m = await requireMember();
+  return { userId: m.user.id, today: m.today, minutes: m.minutes, weekly: m.profile.weekly };
+}
+
+const day = z.string().refine(isDay, "Data non valida.");
+const scheduleSchema = z.object({
+  mainTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Scegli un orario."),
+  weekly: z
+    .array(z.number().int().min(0).max(12 * 60))
+    .length(7)
+    .refine((w) => w.some((x) => x >= 30), "Serve almeno un giorno con mezz'ora libera."),
+});
+
+// --- Profilo ---
+
+export async function createProfile(input: { adult: boolean; timeZone: string; mainTime: string; weekly: number[] }): Promise<Result> {
+  const u = await requireUser();
+  const r = await attempt(async () => {
+    if (input.adult !== true) throw new UserError("Lock In è solo per maggiorenni.");
+    const s = scheduleSchema.parse(input);
+    const timeZone = typeof input.timeZone === "string" && isValidTimeZone(input.timeZone) ? input.timeZone : "Europe/Rome";
+    await db
+      .insert(profile)
+      .values({ userId: u.id, timeZone, ...s, openFrom: localNow(new Date(), timeZone).day })
+      .onConflictDoNothing();
+  });
+  if (r.error) return r;
+  redirect("/collega");
+}
+
+export async function updateSchedule(input: { mainTime: string; weekly: number[] }): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const s = scheduleSchema.parse(input);
+    await db.update(profile).set(s).where(eq(profile.userId, m.userId));
+    const exams = await db.select({ id: exam.id }).from(exam).where(and(eq(exam.userId, m.userId), gte(exam.date, m.today))).orderBy(exam.date);
+    for (const e of exams) await replan({ ...m, weekly: s.weekly }, e.id);
+    revalidatePath("/", "layout");
+  });
+}
+
+export async function setEmailReminders(on: boolean): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await db.update(profile).set({ emailReminders: z.boolean().parse(on) }).where(eq(profile.userId, m.userId));
+    revalidatePath("/impostazioni");
+  });
+}
+
+export async function deleteAccount(confirmation: string): Promise<Result> {
+  const u = await requireUser();
+  if (confirmation.trim().toLowerCase() !== "elimina") return { error: "Scrivi elimina per confermare." };
+  await db.delete(user).where(eq(user.id, u.id));
+  await auth.api.signOut({ headers: await headers() }).catch(() => {});
+  redirect("/");
+}
+
+export async function signOut() {
+  await auth.api.signOut({ headers: await headers() });
+  redirect("/");
+}
+
+// --- AI ---
+
+export async function connectKey(input: { provider: string; apiKey: string; model: string }): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const provider = input.provider;
+    if (!isProvider(provider)) throw new UserError("Scegli una AI dall'elenco.");
+    const apiKey = z.string().trim().min(8, "Incolla la chiave completa.").max(500).regex(/^[\x21-\x7e]+$/, "La chiave contiene caratteri non validi.").parse(input.apiKey);
+    const model = z.string().trim().min(1, "Scrivi il nome del modello.").max(120).regex(/^[\w.:/@-]+$/, "Nome del modello non valido.").parse(input.model);
+    const working = await testKey(provider, apiKey, model);
+    await saveConnection(m.userId, { provider, apiKey, model: working });
+    revalidatePath("/", "layout");
+  });
+}
+
+export async function updateModel(input: { model: string; vision: boolean }): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const model = z.string().trim().min(1, "Scrivi il nome del modello.").max(120).regex(/^[\w.:/@-]+$/, "Nome del modello non valido.").parse(input.model);
+    await db.update(aiConnection).set({ model, vision: z.boolean().parse(input.vision), updatedAt: new Date() }).where(eq(aiConnection.userId, m.userId));
+    revalidatePath("/impostazioni");
+  });
+}
+
+export async function disconnectAi(): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await db.delete(aiConnection).where(eq(aiConnection.userId, m.userId));
+    revalidatePath("/", "layout");
+  });
+}
+
+// --- Esami ---
+
+const examSchema = z.object({ name: z.string().trim().min(1, "Scrivi il nome dell'esame.").max(100), date: day });
+
+export async function createExam(input: { name: string; date: string }): Promise<Result> {
+  const m = await member();
+  let id = "";
+  const r = await attempt(async () => {
+    const data = examSchema.parse(input);
+    if (data.date <= m.today) throw new UserError("L'esame deve essere almeno domani.");
+    if (data.date > addDays(m.today, 730)) throw new UserError("La data è troppo lontana.");
+    const [e] = await db.insert(exam).values({ userId: m.userId, ...data }).returning({ id: exam.id });
+    id = e!.id;
+  });
+  if (r.error) return r;
+  redirect(`/esami/${id}`);
+}
+
+export async function moveExam(examId: string, date: string): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await ownExam(m.userId, examId);
+    const next = day.parse(date);
+    if (next <= m.today) throw new UserError("L'esame deve essere almeno domani.");
+    await db.update(exam).set({ date: next }).where(eq(exam.id, examId));
+    await replan(m, examId);
+    revalidatePath("/", "layout");
+  });
+}
+
+export async function replanExam(examId: string): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await replan(m, examId);
+    revalidatePath("/", "layout");
+  });
+}
+
+export async function deleteExam(examId: string): Promise<Result> {
+  const m = await member();
+  const r = await attempt(async () => {
+    await ownExam(m.userId, examId);
+    await db.delete(exam).where(eq(exam.id, examId));
+  });
+  if (r.error) return r;
+  redirect("/esami");
+}
+
+export async function deleteMaterial(materialId: string): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const [used] = await db.select({ id: topic.id }).from(topic).where(and(eq(topic.userId, m.userId), sql`${topic.source}->>'materialId' = ${materialId}`)).limit(1);
+    if (used) throw new UserError("Questo materiale è già nel piano. Per toglierlo, elimina l'esame.");
+    await db.delete(material).where(and(eq(material.id, materialId), eq(material.userId, m.userId)));
+    revalidatePath("/esami", "layout");
+  });
+}
+
+// --- Sessione ---
+
+export async function beginSession(taskId: string): Promise<Result> {
+  const m = await member();
+  let id = "";
+  const r = await attempt(async () => {
+    id = await startSession(m.userId, taskId);
+  });
+  if (r.error) return r;
+  redirect(`/sessione/${id}`);
+}
+
+export async function toggleTimer(sessionId: string, running: boolean): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await setRunning(m.userId, sessionId, running);
+    revalidatePath(`/sessione/${sessionId}`);
+  });
+}
+
+export async function endTimer(sessionId: string): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await finishTimer(m.userId, sessionId);
+    revalidatePath(`/sessione/${sessionId}`);
+  });
+}
+
+// --- Ripasso ---
+
+export async function reviewCard(cardId: string, grade: "again" | "hard" | "good" | "easy"): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const [c] = await db.select().from(flashcard).where(and(eq(flashcard.id, cardId), eq(flashcard.userId, m.userId)));
+    if (!c) throw new UserError("Carta non trovata.");
+    const rating = { again: Rating.Again, hard: Rating.Hard, good: Rating.Good, easy: Rating.Easy }[z.enum(["again", "hard", "good", "easy"]).parse(grade)] as Rating.Again;
+    const raw = c.state as Card;
+    const state: Card = { ...raw, due: new Date(raw.due), last_review: raw.last_review ? new Date(raw.last_review) : undefined };
+    const next = fsrs().next(state, new Date(), rating).card;
+    await db.update(flashcard).set({ state: next, due: next.due }).where(eq(flashcard.id, cardId));
+  });
+}
+
+// --- Salti e pause ---
+
+const SICK_LIMIT = 2;
+
+/** Chi stava male riavrà la serie, ma non più di due volte in 30 giorni. */
+export async function explainSkip(skipped: string, reason: "voglia" | "tempo" | "difficile" | "male"): Promise<Result & { restored?: boolean }> {
+  const m = await member();
+  let restored = false;
+  const r = await attempt(async () => {
+    const d = day.parse(skipped);
+    const why = z.enum(["voglia", "tempo", "difficile", "male"]).parse(reason);
+    await db.transaction(async (tx) => {
+      const [p] = await tx.select().from(profile).where(eq(profile.userId, m.userId)).for("update");
+      const [log] = await tx.select().from(dayLog).where(and(eq(dayLog.userId, m.userId), eq(dayLog.day, d), eq(dayLog.outcome, "saltato"), isNull(dayLog.reason)));
+      if (!p || !log) return;
+      if (why === "male") {
+        const recent = await tx
+          .select({ day: dayLog.day })
+          .from(dayLog)
+          .where(and(eq(dayLog.userId, m.userId), eq(dayLog.reason, "male"), eq(dayLog.outcome, "pausa"), gte(dayLog.day, addDays(m.today, -30))));
+        restored = recent.length < SICK_LIMIT;
+      }
+      await tx
+        .update(dayLog)
+        .set({ reason: why, ...(restored ? { outcome: "pausa" as const } : {}) })
+        .where(and(eq(dayLog.userId, m.userId), eq(dayLog.day, d)));
+      if (restored) {
+        const streak = p.streak + log.streakBefore;
+        await tx.update(profile).set({ streak, best: Math.max(p.best, streak) }).where(eq(profile.userId, m.userId));
+      }
+      // Dopo un'assenza lunga si risponde una volta sola: i salti precedenti si chiudono con lo stesso motivo.
+      await tx.update(dayLog).set({ reason: why }).where(and(eq(dayLog.userId, m.userId), eq(dayLog.outcome, "saltato"), isNull(dayLog.reason)));
+    });
+  });
+  // Niente revalidatePath: ricaricare subito la pagina cancellerebbe la risposta. La ricarica chi preme il bottone.
+  return { ...r, restored };
+}
+
+export async function startPause(days: number): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const n = z.number().int().min(1).max(14).parse(days);
+    const [last] = await db.select().from(pause).where(eq(pause.userId, m.userId)).orderBy(desc(pause.to)).limit(1);
+    if (last && last.to >= m.today) throw new UserError("Sei già in pausa.");
+    const recent = await db.select().from(pause).where(and(eq(pause.userId, m.userId), gte(pause.to, addDays(m.today, -60))));
+    const used = recent.reduce((s, p) => s + (Date.parse(p.to) - Date.parse(p.from)) / 86_400_000 + 1, 0);
+    if (used + n > 21) throw new UserError("Hai già usato 21 giorni di pausa negli ultimi due mesi. Sposta la data dell'esame.");
+    await db.insert(pause).values({ userId: m.userId, from: m.today, to: addDays(m.today, n - 1) });
+    revalidatePath("/", "layout");
+  });
+}
+
+/** Finisce la pausa da subito: oggi torna a contare. */
+export async function endPause(): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await db.delete(pause).where(and(eq(pause.userId, m.userId), eq(pause.from, m.today)));
+    await db.update(pause).set({ to: addDays(m.today, -1) }).where(and(eq(pause.userId, m.userId), gte(pause.to, m.today)));
+    revalidatePath("/", "layout");
+  });
+}
+
+// --- Notifiche ---
+
+export async function savePush(input: { endpoint: string; keys: { p256dh: string; auth: string } }): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const s = z
+      .object({ endpoint: z.string().max(1000), keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }) })
+      .parse(input);
+    if (!isPushEndpoint(s.endpoint)) throw new UserError("Questo browser non è supportato per le notifiche.");
+    const values = { userId: m.userId, p256dh: s.keys.p256dh, auth: s.keys.auth };
+    await db.insert(pushSubscription).values({ endpoint: s.endpoint, ...values }).onConflictDoUpdate({ target: pushSubscription.endpoint, set: values });
+    revalidatePath("/impostazioni");
+  });
+}
+
+export async function testPush(): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const n = await pushTo(m.userId, { title: "Ti trovo qui", body: "Le notifiche funzionano. Ora non hai scuse.", url: "/oggi", key: "prova" });
+    if (!n) throw new UserError("La notifica non è partita. Disattiva e riattiva i permessi del browser.");
+  });
+}

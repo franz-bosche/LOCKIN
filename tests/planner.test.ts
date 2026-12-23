@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { planExam, type PlannedTask } from "@/lib/planner";
+
+const every = (m: number) => Array(7).fill(m) as number[];
+const topics = (n: number, minutes: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, minutes }));
+const byDay = (tasks: PlannedTask[]) =>
+  tasks.reduce<Record<string, number>>((a, t) => ({ ...a, [t.day]: (a[t.day] ?? 0) + t.minutes }), {});
+
+describe("planExam", () => {
+  it("copre ogni argomento, in ordine, prima dell'esame", () => {
+    const { tasks, missingMinutes } = planExam({ topics: topics(10, 60), today: "2027-01-04", examDate: "2027-01-25", weekly: every(120) });
+    const study = tasks.filter((t) => t.kind === "studio");
+    expect(new Set(study.map((t) => t.topicId)).size).toBe(10);
+    expect(study.map((t) => t.day)).toEqual(study.map((t) => t.day).sort());
+    expect(tasks.every((t) => t.day >= "2027-01-04" && t.day < "2027-01-25")).toBe(true);
+    expect(missingMinutes).toBe(0);
+  });
+
+  it("comincia dal primo giorno utile anche se c'è molto tempo", () => {
+    const { tasks } = planExam({ topics: topics(3, 40), today: "2027-01-04", examDate: "2027-03-04", weekly: every(120) });
+    expect(tasks[0]!.day).toBe("2027-01-04");
+  });
+
+  it("mette i ripassi dopo tutto lo studio", () => {
+    const { tasks } = planExam({ topics: topics(6, 60), today: "2027-01-04", examDate: "2027-01-24", weekly: every(120) });
+    const lastStudy = tasks.filter((t) => t.kind === "studio").at(-1)!.day;
+    const review = tasks.filter((t) => t.kind === "ripasso");
+    expect(review.length).toBe(6);
+    expect(review.every((t) => t.day > lastStudy)).toBe(true);
+  });
+
+  it("rispetta i giorni senza ore e il carico di altri esami", () => {
+    const { tasks } = planExam({
+      topics: topics(4, 50),
+      today: "2027-01-04",
+      examDate: "2027-01-18",
+      weekly: [60, 60, 60, 60, 60, 0, 0],
+      load: { "2027-01-05": 60 },
+    });
+    const days = Object.keys(byDay(tasks));
+    for (const off of ["2027-01-05", "2027-01-09", "2027-01-10", "2027-01-16"]) expect(days).not.toContain(off);
+  });
+
+  it("con troppa materia non sfora le ore e dice quanto manca", () => {
+    const { tasks, missingMinutes } = planExam({ topics: topics(20, 60), today: "2027-01-04", examDate: "2027-01-14", weekly: every(90) });
+    for (const load of Object.values(byDay(tasks))) expect(load).toBeLessThanOrEqual(90);
+    expect(missingMinutes).toBeGreaterThan(0);
+    expect(new Set(tasks.filter((t) => t.kind === "studio").map((t) => t.topicId)).size).toBe(20);
+  });
+
+  it("divide in parti gli argomenti lunghi", () => {
+    const { tasks } = planExam({ topics: topics(1, 150), today: "2027-01-04", examDate: "2027-01-14", weekly: every(120) });
+    expect(tasks.filter((t) => t.kind === "studio").map((t) => `${t.part}/${t.parts}`)).toEqual(["1/3", "2/3", "3/3"]);
+  });
+
+  it("regge pochissimi giorni e nessun giorno utile", () => {
+    expect(planExam({ topics: topics(2, 40), today: "2027-01-04", examDate: "2027-01-05", weekly: every(120) }).tasks).toHaveLength(2);
+    expect(planExam({ topics: topics(2, 40), today: "2027-01-04", examDate: "2027-01-04", weekly: every(120) })).toEqual({ tasks: [], missingMinutes: 80 });
+    expect(planExam({ topics: topics(2, 40), today: "2027-01-04", examDate: "2027-01-10", weekly: every(0) }).tasks).toEqual([]);
+  });
+});

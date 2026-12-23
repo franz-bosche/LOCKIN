@@ -1,0 +1,89 @@
+import "server-only";
+import { and, eq, gt, gte, lte } from "drizzle-orm";
+import { db, dayLog, exam, notification, pause, profile, studySession, user } from "@/db";
+import { closeUserDays } from "../days";
+import { baseUrl, emailEnabled } from "../env";
+import { tasksForToday } from "../study";
+import { addDays, localNow } from "../time";
+import { reminderFooter, sendMail } from "./email";
+import { pushTo } from "./push";
+import { reminderFor, reminderSubject, type Reminder } from "./reminders";
+
+type Row = { profile: typeof profile.$inferSelect; email: string };
+export type Deliver = (row: Row, reminder: Reminder, day: string) => Promise<void>;
+
+const deliver: Deliver = async (row, r, day) => {
+  await pushTo(row.profile.userId, r);
+  if (r.email && row.profile.emailReminders && emailEnabled) {
+    await sendMail({
+      to: row.email,
+      subject: reminderSubject(r, day),
+      text: r.body,
+      action: { label: "Apri Lock In", url: `${baseUrl()}${r.url}` },
+      footer: reminderFooter(),
+    });
+  }
+};
+
+async function remind(row: Row, now: Date, send: Deliver) {
+  const { userId, timeZone } = row.profile;
+  const { day, minutes } = localNow(now, timeZone);
+  const p = (await closeUserDays(userId, day)) ?? row.profile;
+
+  const [tasks, pauses, sessions, yesterday, exams] = await Promise.all([
+    tasksForToday(userId, day),
+    db.select({ id: pause.id }).from(pause).where(and(eq(pause.userId, userId), lte(pause.from, day), gte(pause.to, day))),
+    db
+      .select({ at: studySession.startedAt })
+      .from(studySession)
+      .where(and(eq(studySession.userId, userId), gte(studySession.startedAt, new Date(now.getTime() - 24 * 3600_000)))),
+    db.select({ outcome: dayLog.outcome }).from(dayLog).where(and(eq(dayLog.userId, userId), eq(dayLog.day, addDays(day, -1)))),
+    db.select({ name: exam.name }).from(exam).where(and(eq(exam.userId, userId), eq(exam.date, day))),
+  ]);
+
+  const reminder = reminderFor({
+    day,
+    minutes,
+    mainTime: p.mainTime,
+    paused: pauses.length > 0,
+    open: tasks.filter((t) => t.status !== "fatto"),
+    startedToday: sessions.some((s) => localNow(s.at, timeZone).day === day),
+    skippedYesterday: yesterday[0]?.outcome === "saltato",
+    examToday: exams[0]?.name ?? null,
+  });
+  if (!reminder) return false;
+
+  // Prima si prenota, poi si invia: meglio un avviso perso che lo stesso avviso due volte.
+  const [reserved] = await db.insert(notification).values({ userId, key: reminder.key }).onConflictDoNothing().returning({ id: notification.id });
+  if (!reserved) return false;
+  await send(row, reminder, day);
+  return true;
+}
+
+const BATCH = 20;
+
+export async function runTick(now = new Date(), send: Deliver = deliver) {
+  let sent = 0;
+  let failed = 0;
+  let after = "";
+  for (;;) {
+    const rows = await db
+      .select({ profile, email: user.email })
+      .from(profile)
+      .innerJoin(user, eq(user.id, profile.userId))
+      .where(gt(profile.userId, after))
+      .orderBy(profile.userId)
+      .limit(BATCH);
+    if (!rows.length) break;
+    const results = await Promise.allSettled(rows.map((r) => remind(r, now, send)));
+    for (const r of results) {
+      if (r.status === "rejected") {
+        failed++;
+        console.error("promemoria fallito", r.reason instanceof Error ? r.reason.message : "errore");
+      } else if (r.value) sent++;
+    }
+    after = rows.at(-1)!.profile.userId;
+  }
+  await db.delete(notification).where(lte(notification.sentAt, new Date(now.getTime() - 60 * 86_400_000)));
+  return { sent, failed };
+}
