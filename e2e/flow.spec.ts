@@ -534,6 +534,52 @@ test("simulazione d'esame: avvia, il timer continua dopo reload, consegna, voto 
   await expect(page.getByRole("heading", { name: "30/30" })).toBeVisible({ timeout: 15_000 });
 });
 
+test("visione d'insieme su Oggi: nascosta con 1 esame, visibile con 2 e senza sbordi a 320px", async ({ page }) => {
+  await withPlan(page, "visione@example.com");
+
+  // Con un solo esame la visione d'insieme non compare.
+  await page.getByRole("link", { name: "Oggi", exact: true }).click();
+  await expect(page.locator('section[aria-label="Visione d\'insieme"]')).toHaveCount(0);
+
+  // Aggiunge un secondo esame con materiali e piano.
+  await page.getByRole("link", { name: "Esami", exact: true }).click();
+  await page.getByRole("link", { name: "Aggiungi un esame" }).click();
+  await page.getByLabel("Che esame è?").fill("Fisica");
+  await page.getByLabel(/Quando lo dai/).fill(new Date(Date.now() + 26 * 86_400_000).toISOString().slice(0, 10));
+  await page.getByRole("button", { name: "Aggiungi e carica" }).click();
+  await page.getByLabel("Materiali", { exact: true }).setInputFiles(await pdf(page));
+  await expect(page.getByText("5 pagine")).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Crea il piano" }).click();
+  await expect(page.getByRole("heading", { name: "Il piano" })).toBeVisible();
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.getByRole("link", { name: "Oggi", exact: true }).click();
+
+  const overview = page.locator('section[aria-label="Visione d\'insieme"]');
+  await expect(overview).toBeVisible();
+  await expect(overview.getByRole("heading", { level: 2 })).toHaveText(/^Oggi(: | solo )/);
+  await expect(overview.getByRole("link", { name: "Algoritmi e strutture dati" })).toBeVisible();
+  await expect(overview.getByRole("link", { name: "Fisica" })).toBeVisible();
+
+  // I giorni si aprono con un tocco e arrivano alla vigilia dell'ultimo esame, compresi quelli riservati.
+  const bars = overview.getByRole("list", { name: "Giorni e esami" }).getByRole("listitem");
+  await expect(bars).toHaveCount(0);
+  await overview.getByText("Come si dividono i giorni").click();
+  await expect(bars).toHaveCount(26);
+  await expect(bars.last()).toHaveAttribute("aria-label", /giorno riservato a Fisica/);
+  await shot(page, "27-visione");
+  expect(await bars.first().getAttribute("aria-label")).toContain("Oggi:");
+
+  // Il bottone Inizia della sessione principale resta sopra la visione d'insieme.
+  const startBox = await page.getByRole("button", { name: "Inizia", exact: true }).boundingBox();
+  const overviewBox = await overview.boundingBox();
+  expect(startBox!.y).toBeLessThan(overviewBox!.y);
+
+  // Nessuno sbordo orizzontale a 320px.
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  expect(overflow).toBe(false);
+});
+
 test("più ore al giorno anticipano la fine dello studio e il ricalcolo lo dice", async ({ page }) => {
   await withPlan(page, "quattordici@example.com");
   const examUrl = page.url();
