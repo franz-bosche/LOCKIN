@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db, pause, profile, user } from "@/db";
 import { localNow } from "@/lib/time";
@@ -28,6 +28,9 @@ describe("startPause", () => {
     currentUserId = "u-pause";
     await db.insert(user).values({ id: currentUserId, name: "", email: "pause@example.com" });
     await db.insert(profile).values({ userId: currentUserId, mainTime: "15:00", weekly: Array(7).fill(120), openFrom: today });
+
+    // Due connessioni già aperte: altrimenti la seconda richiesta parte in ritardo e la gara non avviene.
+    await Promise.all([db.execute(sql`select pg_sleep(0.05)`), db.execute(sql`select pg_sleep(0.05)`)]);
 
     const results = await Promise.all([startPause(3), startPause(3)]);
 
