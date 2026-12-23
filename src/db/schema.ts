@@ -1,3 +1,4 @@
+import type { LoggedExercise, Workout } from "@/lib/gym";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -271,6 +272,8 @@ export const area = pgTable(
     best: integer("best").notNull().default(0),
     openFrom: day("open_from").notNull(),
     recoverOn: day("recover_on"),
+    /** La scheda di palestra: gli allenamenti nell'ordine in cui si alternano. */
+    sheet: jsonb("sheet").$type<Workout[]>(),
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.kind] })],
@@ -285,6 +288,8 @@ export const activity = pgTable(
     day: day("day").notNull(),
     minutes: integer("minutes").notNull(),
     status: text("status").$type<"attiva" | "fatto" | "saltato">().notNull().default("attiva"),
+    workout: text("workout"),
+    log: jsonb("log").$type<LoggedExercise[]>(),
     startedAt: at("started_at").notNull().defaultNow(),
     seconds: integer("seconds").notNull().default(0),
     runningSince: at("running_since"),

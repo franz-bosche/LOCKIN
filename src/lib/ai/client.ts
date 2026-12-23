@@ -55,14 +55,14 @@ export type Image = { mediaType: string; base64: string };
 
 export async function ask<T>(
   userId: string,
-  { instructions, prompt, images = [], schema, careful = false }: { instructions: string; prompt: string; images?: Image[]; schema: z.ZodType<T>; careful?: boolean },
+  { instructions, prompt, images = [], schema, careful = false, rules = RULES }: { instructions: string; prompt: string; images?: Image[]; schema: z.ZodType<T>; careful?: boolean; rules?: string },
 ): Promise<T> {
   try {
     const { provider, models, create, vision } = await connect(userId);
     const { result } = await firstWorking(models, (model) =>
       generateText({
         model: create(model),
-        instructions: `${RULES}\n\n${instructions}`,
+        instructions: `${rules}\n\n${instructions}`,
         messages: [
           {
             role: "user",

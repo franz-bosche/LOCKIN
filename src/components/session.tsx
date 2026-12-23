@@ -47,13 +47,21 @@ export function Timer({ sessionId, ready, ...rest }: { sessionId: string; second
   );
 }
 
-export function WorkoutTimer({ id, ...rest }: { id: string; seconds: number; running: boolean; required: number }) {
+export function WorkoutTimer({ id, missingSets, ...rest }: { id: string; seconds: number; running: boolean; required: number; missingSets: number }) {
+  const sets = missingSets === 1 ? "manca una serie da segnare" : `mancano ${missingSets} serie da segnare`;
   return (
     <Clock
       {...rest}
       label="Tempo di allenamento"
       finish="Ho finito"
-      status={(missing) => (missing ? `Ancora ${missing} prima di poterlo chiudere.` : "Il minimo è fatto. Finisci quello che hai iniziato, poi chiudi.")}
+      blocked={missingSets > 0}
+      status={(missing) =>
+        missing
+          ? `Ancora ${missing} prima di poterlo chiudere${missingSets ? `, e ${sets}` : ""}.`
+          : missingSets
+            ? `Il tempo c'è, ma ${sets}.`
+            : "Il minimo è fatto. Finisci quello che hai iniziato, poi chiudi."
+      }
       onFinish={() => endWorkout(id)}
       onToggle={() => toggleWorkout(id, !rest.running)}
     />
