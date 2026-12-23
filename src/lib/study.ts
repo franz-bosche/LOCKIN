@@ -7,11 +7,12 @@ import { AiError } from "./ai/errors";
 import { batches, missingPages, size, slice, withoutRepeats, type Range } from "./coverage";
 import { CHECK, checkSchema, quote, STUDY, studySchema, TOPICS, topicsSchema } from "./ai/prompts";
 import { UserError } from "./errors";
-import { planExam } from "./planner";
+import { balanceExams } from "./balance";
+import { planExam, reviewMinutes } from "./planner";
 import { buildExamIcs } from "./calendar";
 import { buildCalendar, buildExamProgress, buildWeeklyHours } from "./progress";
 import { EARLY_CARRIED, isEarly, PASS_MARK, QUESTIONS_PER_CHECK, requiredSeconds, sortTasks } from "./streak";
-import { addDays, localNow, weekday, type Day } from "./time";
+import { addDays, daysBetween, localNow, weekday, type Day } from "./time";
 import { buildWeakSpots } from "./weak-spots";
 
 export type Member = { userId: string; today: Day; minutes: number; weekly: number[] };
@@ -144,43 +145,52 @@ export async function replan(m: Member, examId?: string) {
   await db.transaction((tx) => replanAll(tx, m, examId));
 }
 
-async function replanAll(tx: Tx, m: Member, examId = "") {
-  const all = await tx.select({ id: exam.id, date: exam.date }).from(exam).where(eq(exam.userId, m.userId)).orderBy(asc(exam.id)).for("update");
-  const topics = await tx
-    .select({ id: topic.id, examId: topic.examId, minutes: topic.minutes, known: topic.known })
-    .from(topic)
-    .where(eq(topic.userId, m.userId));
-  const done = await tx.select({ topicId: task.topicId, share: task.share }).from(task).where(and(eq(task.userId, m.userId), eq(task.status, "fatto")));
+/** Quanto manca a ogni esame ancora da dare e come si dividono le giornate. */
+async function loadBalance(tx: Pick<Tx, "select">, m: Pick<Member, "userId" | "today" | "weekly">, examId = "") {
+  const [all, topics, done] = [
+    await tx.select({ id: exam.id, date: exam.date }).from(exam).where(eq(exam.userId, m.userId)),
+    await tx.select({ id: topic.id, examId: topic.examId, minutes: topic.minutes, known: topic.known }).from(topic).where(eq(topic.userId, m.userId)),
+    await tx.select({ topicId: task.topicId, share: task.share }).from(task).where(and(eq(task.userId, m.userId), eq(task.status, "fatto"))),
+  ];
   const exams = all
     .filter((e) => topics.some((t) => t.examId === e.id) && (e.date > m.today || e.id === examId))
-    .map((e) => ({
-      ...e,
-      work: topics
-        .filter((t) => t.examId === e.id && !t.known)
-        .reduce((n, t) => n + t.minutes * Math.max(0.1, 1 - done.filter((d) => d.topicId === t.id).reduce((x, d) => x + d.share, 0)), 0),
-    }));
+    .map((e) => {
+      const mine = topics.filter((t) => t.examId === e.id);
+      return {
+        ...e,
+        work: mine
+          .filter((t) => !t.known)
+          .reduce((n, t) => n + t.minutes * Math.max(0.1, 1 - done.filter((d) => d.topicId === t.id).reduce((x, d) => x + d.share, 0)), 0),
+        review: mine.reduce((n, t) => n + reviewMinutes(t), 0),
+      };
+    })
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  return { exams, balance: balanceExams(exams, m.today, m.weekly) };
+}
 
-  /** Parte della giornata che spetta a un esame: in base a quanto resta da studiare, ma nessuno resta a secco. */
-  const shareOf = (id: string, day: Day) => {
-    const active = exams.filter((e) => e.date > day);
-    if (!active.length) return 0;
-    const total = active.reduce((n, e) => n + e.work, 0);
-    const weights = active.map((e) => ({ id: e.id, w: Math.max(total > 0 ? e.work / total : 1 / active.length, 0.6 / active.length) }));
-    return (weights.find((x) => x.id === id)?.w ?? 0) / weights.reduce((n, x) => n + x.w, 0);
-  };
+async function replanAll(tx: Tx, m: Member, examId = "") {
+  await tx.select({ id: exam.id }).from(exam).where(eq(exam.userId, m.userId)).orderBy(asc(exam.id)).for("update");
+  const { exams, balance } = await loadBalance(tx, m, examId);
+  const hours = (day: Day) => m.weekly[weekday(day)] ?? 0;
   const tight: typeof exams = [];
-  for (const e of exams) if (await replanIn(tx, m, e.id, (day) => shareOf(e.id, day))) tight.push(e);
-  // Chi non ci sta nella sua parte prende le ore che gli altri esami lasciano vuote: prima chi ha l'esame più vicino.
-  if (exams.length > 1) for (const e of tight.sort((a, b) => a.date.localeCompare(b.date))) await replanIn(tx, m, e.id);
+  for (const e of exams) if (await replanIn(tx, m, e.id, (day) => hours(day) * (balance.get(day)?.shares[e.id] ?? 0))) tight.push(e);
+  // Chi non ci sta nella sua parte prende le ore che gli altri lasciano vuote, a partire dall'esame più vicino.
+  // I giorni riservati a un altro esame non si toccano.
+  if (exams.length > 1)
+    for (const e of tight)
+      await replanIn(tx, m, e.id, (day, busy) => {
+        const focus = balance.get(day)?.focus;
+        return focus && focus !== e.id ? 0 : hours(day) - busy;
+      });
 }
 
 /**
  * Ricalcola i giorni futuri. Ciò che è già in programma per oggi resta (entro le ore di oggi):
  * ricalcolare non deve essere un modo per scappare dagli impegni.
- * Con `share` l'esame usa solo la sua parte di ogni giorno, senza usa tutto ciò che gli altri non occupano davvero.
+ * `room` dice quanti minuti può usare l'esame in un giorno futuro, sapendo quanti ne occupano già gli altri.
  * Restituisce i minuti di studio che non ci stanno.
  */
-async function replanIn(tx: Tx, m: Member, examId: string, share?: (day: Day) => number) {
+async function replanIn(tx: Tx, m: Member, examId: string, room: (day: Day, busy: number) => number) {
   const [e] = await tx.select().from(exam).where(eq(exam.id, examId)).for("update");
   const topics = await tx.select().from(topic).where(eq(topic.examId, examId)).orderBy(asc(topic.position));
   const tasks = await tx.select().from(task).where(eq(task.examId, examId));
@@ -194,7 +204,7 @@ async function replanIn(tx: Tx, m: Member, examId: string, share?: (day: Day) =>
 
   // Oggi conta ciò che gli altri esami hanno già in programma; dai giorni dopo ognuno ha la sua parte.
   const load: Record<Day, number> = { [m.today]: busyToday };
-  for (let day = addDays(m.today, 1); day < e!.date; day = addDays(day, 1)) load[day] = share ? Math.round((m.weekly[weekday(day)] ?? 0) * (1 - share(day))) : (busy.get(day) ?? 0);
+  for (let day = addDays(m.today, 1); day < e!.date; day = addDays(day, 1)) load[day] = Math.round((m.weekly[weekday(day)] ?? 0) - room(day, busy.get(day) ?? 0));
   const todayCapacity = m.weekly[weekday(m.today)] ?? 0;
 
   const knownIds = new Set(topics.filter((t) => t.known).map((t) => t.id));
@@ -541,6 +551,48 @@ export async function upcomingExams(userId: string, today: Day) {
 }
 
 /** Riepilogo esami per /esami: esclude dal totale solo i task messi a "perso" prima della data d'esame (es. da "Lo so già"). */
+export type StudyOverview = {
+  /** Dal più vicino al più lontano. */
+  exams: { id: string; name: string; date: Day; daysLeft: number; todayMinutes: number; missingMinutes: number; /** Ultimo giorno di studio nuovo, poi solo ripassi. */ studyEnd: Day | null; /** Primo giorno dedicato solo a questo esame. */ focusFrom: Day | null }[];
+  /** Un elemento per ogni giorno da oggi alla vigilia dell'ultimo esame. `focus` è l'esame a cui è riservato il giorno. */
+  days: { day: Day; focus: string | null; parts: { examId: string; minutes: number }[] }[];
+};
+
+/** Visione d'insieme: a quale esame si lavora ogni giorno e da quando conta uno solo. */
+export async function studyOverview(m: Pick<Member, "userId" | "today" | "weekly">): Promise<StudyOverview> {
+  const [{ exams, balance }, info, tasks] = await Promise.all([
+    loadBalance(db, m),
+    db.select({ id: exam.id, name: exam.name, missingMinutes: exam.missingMinutes }).from(exam).where(eq(exam.userId, m.userId)),
+    db
+      .select({ examId: task.examId, day: task.day, kind: task.kind, status: task.status, minutes: task.minutes })
+      .from(task)
+      .where(and(eq(task.userId, m.userId), gte(task.day, m.today), inArray(task.status, ["da_fare", "sospeso", "fatto"])))
+      .orderBy(asc(task.day)),
+  ]);
+  const minutes = (examId: string, day: Day) => tasks.filter((t) => t.examId === examId && t.day === day).reduce((n, t) => n + t.minutes, 0);
+  const days = [...balance.keys()].sort();
+  return {
+    exams: exams.map((e) => {
+      const { name, missingMinutes } = info.find((x) => x.id === e.id)!;
+      return {
+        id: e.id,
+        name,
+        date: e.date,
+        daysLeft: daysBetween(m.today, e.date),
+        todayMinutes: minutes(e.id, m.today),
+        missingMinutes,
+        studyEnd: tasks.filter((t) => t.examId === e.id && t.kind === "studio" && t.status !== "fatto").at(-1)?.day ?? null,
+        focusFrom: days.find((d) => balance.get(d)!.focus === e.id) ?? null,
+      };
+    }),
+    days: days.map((day) => ({
+      day,
+      focus: balance.get(day)!.focus,
+      parts: exams.map((e) => ({ examId: e.id, minutes: minutes(e.id, day) })).filter((p) => p.minutes > 0),
+    })),
+  };
+}
+
 export async function examSummaries(userId: string) {
   return db
     .select({

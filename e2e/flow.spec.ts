@@ -568,5 +568,6 @@ test("con due esami la pagina dice con chi si dividono le ore", async ({ page })
   await expect(page.getByRole("heading", { name: "Il piano" })).toBeVisible();
 
   await page.goto(first);
-  await expect(page.getByText("Le ore di ogni giorno sono divise con Fisica.")).toBeVisible();
+  await expect(page.getByText(/Le ore di ogni giorno sono divise con Fisica\. Da .+ lavori solo a questo esame\./)).toBeVisible();
+  await shot(page, "26-due-esami");
 });

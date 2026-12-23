@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db, exam, material, profile, task, topic, user } from "@/db";
-import { replan, type Member } from "@/lib/study";
+import { replan, studyOverview, type Member } from "@/lib/study";
 import { addDays, localNow } from "@/lib/time";
 
 const { day: today } = localNow(new Date(), "Europe/Rome");
@@ -46,6 +46,30 @@ describe("ore divise tra esami", () => {
       expect((await minutesPerDay(id)).length).toBeGreaterThan(0);
       expect(await missing(id)).toBe(0);
     }
+  });
+
+  it("due esami vicini: gli ultimi giorni sono solo del primo, poi tutto al secondo", async () => {
+    const first = await addExam("Analisi", 16, 45, 50);
+    const second = await addExam("Fisica", 20, 45, 50);
+    const w = { ...m, weekly: Array(7).fill(240) };
+    await replan(w);
+    const { exams, days } = await studyOverview(w);
+
+    expect(exams.map((e) => [e.name, e.daysLeft])).toEqual([["Analisi", 16], ["Fisica", 20]]);
+    expect(exams[0]!.focusFrom).toBe(addDays(today, 13));
+    expect(exams[1]!.focusFrom).toBe(addDays(today, 16));
+    expect(days).toHaveLength(20);
+    const only = (from: number, to: number) => [...new Set(days.slice(from, to).flatMap((d) => d.parts.map((p) => p.examId)))];
+    expect(only(13, 16)).toEqual([first]);
+    expect(only(16, 20)).toEqual([second]);
+    for (const d of days.slice(1, 13)) expect(d.parts.map((p) => p.examId)).toEqual([first, second]);
+    for (const d of days) expect(d.parts.reduce((n, p) => n + p.minutes, 0)).toBeLessThanOrEqual(240);
+  });
+
+  it("la visione d'insieme mostra solo i propri esami", async () => {
+    await addExam("Analisi", 16, 3, 50);
+    await replan(m);
+    expect(await studyOverview({ ...m, userId: "altro" })).toEqual({ exams: [], days: [] });
   });
 
   it("se nessuno ci sta, ognuno tiene la sua parte e non si superano le ore", async () => {
