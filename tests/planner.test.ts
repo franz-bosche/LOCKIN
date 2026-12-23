@@ -59,6 +59,29 @@ describe("planExam", () => {
     }
   });
 
+  it("più ore al giorno fanno finire prima e lasciano più giorni ai ripassi", () => {
+    for (const [n, minutes] of [[5, 45], [15, 60], [40, 60]] as const) {
+      const ends = [60, 120, 240, 480].map((free) => {
+        const { tasks, missingMinutes } = planExam({ topics: topics(n, minutes), today: "2027-01-04", examDate: "2027-01-24", weekly: every(free) });
+        expect(Object.keys(byDay(tasks))).toHaveLength(20);
+        for (const load of Object.values(byDay(tasks))) expect(load).toBeLessThanOrEqual(free);
+        const end = tasks.filter((t) => t.kind === "studio").at(-1)!.day;
+        if (end < "2027-01-19") expect(missingMinutes).toBe(0);
+        return end;
+      });
+      expect(ends).toEqual([...ends].sort().reverse());
+      expect(ends.at(-1)! < ends[0]!).toBe(true);
+    }
+  });
+
+  it("nei giorni liberati riprende tutti gli argomenti prima dei ripassi finali", () => {
+    const { tasks } = planExam({ topics: topics(15, 60), today: "2027-01-04", examDate: "2027-01-24", weekly: every(240) });
+    const end = tasks.filter((t) => t.kind === "studio").at(-1)!.day;
+    const freed = tasks.filter((t) => t.day > end && t.day < "2027-01-20");
+    expect(freed.every((t) => t.kind === "ripasso")).toBe(true);
+    expect(new Set(freed.map((t) => t.topicId)).size).toBe(15);
+  });
+
   it("finito lo studio, continua a far ripassare", () => {
     const { tasks } = planExam({ topics: topics(3, 0), reviews: topics(3, 60), today: "2027-01-04", examDate: "2027-01-14", weekly: every(120) });
     expect(Object.keys(byDay(tasks))).toHaveLength(10);
@@ -67,7 +90,7 @@ describe("planExam", () => {
 
   it("divide in parti gli argomenti lunghi", () => {
     const { tasks } = planExam({ topics: topics(1, 150), today: "2027-01-04", examDate: "2027-01-14", weekly: every(120) });
-    expect(tasks.filter((t) => t.kind === "studio").map((t) => `${t.part}/${t.parts}`)).toEqual(["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]);
+    expect(tasks.filter((t) => t.kind === "studio").map((t) => `${t.part}/${t.parts}`)).toEqual(["1/3", "2/3", "3/3"]);
   });
 
   it("regge pochissimi giorni e nessun giorno utile", () => {

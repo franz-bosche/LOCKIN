@@ -59,6 +59,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
   const titles = new Map(topics.map((t) => [t.id, t.title]));
   const visible = tasks.filter((x) => x.status !== "perso" && x.day >= today);
   const hasExportable = visible.some((x) => x.status === "da_fare" || x.status === "sospeso");
+  const lastStudy = visible.filter((x) => x.kind === "studio" && x.status !== "fatto").at(-1)?.day;
   const agenda = [...new Set(visible.map((x) => x.day))].map((day) => ({ day, items: visible.filter((x) => x.day === day) }));
   // Solo dei materiali già nel piano: quelli nuovi hanno il loro bottone.
   const left = materials
@@ -205,6 +206,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
           <p className="mb-3 text-soft">
             {rows.filter((t) => t.done).length} di {rows.length} {rows.length === 1 ? "argomento chiuso" : "argomenti chiusi"}
             {knownCount > 0 ? `, ${knownCount} ${knownCount === 1 ? "lo sai già" : "li sai già"}` : ""}.
+            {lastStudy && ` Finisci di studiare ${formatDay(lastStudy)}, poi solo ripassi.`}
           </p>
           {e.missingMinutes >= 30 && days > 0 && (
             <div className="mb-5">
@@ -276,7 +278,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
       <section className="mt-14 space-y-6 border-t-2 border-line pt-6">
         {topics.length > 0 && days > 0 && (
           <div className="space-y-2">
-            <p className="text-soft">Se il piano non torna più, lo ridistribuisco sui giorni rimasti. Quello di oggi resta oggi.</p>
+            <p className="text-soft">Se il piano non torna più, lo ridistribuisco sui giorni rimasti. Più ore metti, prima finisci. Quello di oggi resta oggi.</p>
             <ActionButton kind="secondary" action={replanExam.bind(null, id)} done="Piano ricalcolato.">
               Ricalcola il piano
             </ActionButton>

@@ -180,6 +180,34 @@ describe("verifica", () => {
   });
 });
 
+describe("più ore al giorno", () => {
+  it("fanno finire prima lo studio senza toccare gli impegni di oggi, e i due esami restano nelle ore", async () => {
+    const { m, examId } = await student();
+    const [second] = await db.insert(exam).values({ userId: m.userId, name: "Fisica", date: addDays(today, 15) }).returning();
+    await db.insert(material).values({ userId: m.userId, examId: second!.id, name: "b.pdf", kind: "pdf", pages: ["1", "2", "3", "4", "5"] });
+    const slow = { ...m, weekly: Array(7).fill(60) };
+    await splitAndPlan(slow, examId);
+    await splitAndPlan(slow, second!.id);
+    const look = async () => {
+      const tasks = await db.select().from(task).where(eq(task.userId, m.userId));
+      const perDay = new Map<string, number>();
+      for (const t of tasks) perDay.set(t.day, (perDay.get(t.day) ?? 0) + t.minutes);
+      return {
+        today: tasks.filter((t) => t.day === today).map((t) => t.id).sort(),
+        end: tasks.filter((t) => t.kind === "studio" && t.examId === examId).map((t) => t.day).sort().at(-1)!,
+        max: Math.max(...[...perDay].filter(([d]) => d > today).map(([, x]) => x)),
+      };
+    };
+    const before = await look();
+    await replan({ ...m, weekly: Array(7).fill(240) }, examId);
+    const after = await look();
+    expect(after.end < before.end).toBe(true);
+    expect(after.today).toEqual(before.today);
+    expect(before.max).toBeLessThanOrEqual(60);
+    expect(after.max).toBeLessThanOrEqual(240);
+  });
+});
+
 describe("isolamento", () => {
   it("nessuno tocca i dati di un altro", async () => {
     const { m, examId } = await student();

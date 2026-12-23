@@ -17,10 +17,10 @@ import { isPushEndpoint, pushTo } from "@/lib/notify/push";
 import { startSimulation } from "@/lib/simulation-db";
 import { EARLY_CARRIED } from "@/lib/streak";
 import { finishTimer, NOT_STARTED, ownExam, replan, setRunning, setTopicKnown, startSession, type Member } from "@/lib/study";
-import { addDays, isDay, isValidTimeZone, localNow } from "@/lib/time";
+import { addDays, formatDay, isDay, isValidTimeZone, localNow } from "@/lib/time";
 import { requireMember, requireUser } from "@/lib/user";
 
-export type Result = { error?: string };
+export type Result = { error?: string; note?: string };
 
 const TRY_AGAIN = "Qualcosa si è rotto da parte nostra. Riprova.";
 
@@ -168,12 +168,26 @@ export async function moveExam(examId: string, date: string): Promise<Result> {
   });
 }
 
+const openPlan = (m: Member, examId: string) =>
+  db
+    .select({ day: task.day, kind: task.kind, topicId: task.topicId, minutes: task.minutes })
+    .from(task)
+    .where(and(eq(task.userId, m.userId), eq(task.examId, examId), eq(task.status, "da_fare")))
+    .orderBy(asc(task.day), asc(task.sort));
+
 export async function replanExam(examId: string): Promise<Result> {
   const m = await member();
-  return attempt(async () => {
+  let note = "";
+  const r = await attempt(async () => {
+    const before = await openPlan(m, examId);
     await replan(m, examId);
+    const after = await openPlan(m, examId);
+    const same = JSON.stringify(before) === JSON.stringify(after);
+    const end = after.filter((t) => t.kind === "studio").at(-1)?.day;
+    note = `${same ? "Il piano era già aggiornato." : "Piano ricalcolato."}${end ? ` Finisci di studiare ${formatDay(end)}.` : ""}`;
     revalidatePath("/", "layout");
   });
+  return r.error ? r : { note };
 }
 
 export async function deleteExam(examId: string): Promise<Result> {

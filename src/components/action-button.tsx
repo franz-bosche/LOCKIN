@@ -20,7 +20,7 @@ export function ActionButton({
   className?: string;
 }) {
   const [asking, setAsking] = useState(false);
-  const [result, setResult] = useState<{ error?: string; ok?: boolean }>({});
+  const [result, setResult] = useState<{ error?: string; ok?: boolean; note?: string }>({});
   const [pending, start] = useTransition();
   return (
     <>
@@ -34,14 +34,14 @@ export function ActionButton({
           setAsking(false);
           start(async () => {
             const r = await action();
-            setResult(r?.error ? { error: r.error } : { ok: true });
+            setResult(r?.error ? { error: r.error } : { ok: true, note: r?.note });
           });
         }}
       >
         {asking ? confirm : children}
       </Button>
       {result.error && <Notice>{result.error}</Notice>}
-      {result.ok && done && <Notice tone="done">{done}</Notice>}
+      {result.ok && (result.note ?? done) && <Notice tone="done">{result.note ?? done}</Notice>}
     </>
   );
 }
