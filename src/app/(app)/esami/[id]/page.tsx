@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -26,7 +26,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
   const [e] = await db.select().from(exam).where(and(eq(exam.id, id), eq(exam.userId, user.id)));
   if (!e) notFound();
 
-  const [materials, topics, tasks, [connection], weak, sim] = await Promise.all([
+  const [materials, topics, tasks, [connection], weak, sim, sharing] = await Promise.all([
     db
       .select({ id: material.id, name: material.name, kind: material.kind, pages: sql<number>`jsonb_array_length(${material.pages})` })
       .from(material)
@@ -45,6 +45,12 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
     db.select({ provider: aiConnection.provider }).from(aiConnection).where(eq(aiConnection.userId, user.id)),
     weakSpotsForExam(user.id, id),
     simulationSummaryForExam(user.id, id),
+    db
+      .selectDistinct({ id: exam.id, name: exam.name })
+      .from(task)
+      .innerJoin(exam, eq(exam.id, task.examId))
+      .where(and(eq(task.userId, user.id), ne(task.examId, id), gt(task.day, today), inArray(task.status, ["da_fare", "sospeso"])))
+      .orderBy(asc(exam.name)),
   ]);
   const totalMistakes = weak.topics.reduce((sum, tp) => sum + tp.mistakes.length, 0);
 
@@ -207,6 +213,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
             {rows.filter((t) => t.done).length} di {rows.length} {rows.length === 1 ? "argomento chiuso" : "argomenti chiusi"}
             {knownCount > 0 ? `, ${knownCount} ${knownCount === 1 ? "lo sai già" : "li sai già"}` : ""}.
             {lastStudy && ` Finisci di studiare ${formatDay(lastStudy)}, poi solo ripassi.`}
+            {lastStudy && sharing.length > 0 && ` Le ore di ogni giorno sono divise con ${new Intl.ListFormat("it").format(sharing.map((x) => x.name))}.`}
           </p>
           {e.missingMinutes >= 30 && days > 0 && (
             <div className="mb-5">

@@ -168,25 +168,33 @@ async function replanAll(tx: Tx, m: Member, examId = "") {
     const weights = active.map((e) => ({ id: e.id, w: Math.max(total > 0 ? e.work / total : 1 / active.length, 0.6 / active.length) }));
     return (weights.find((x) => x.id === id)?.w ?? 0) / weights.reduce((n, x) => n + x.w, 0);
   };
-  for (const e of exams) await replanIn(tx, m, e.id, (day) => shareOf(e.id, day));
+  const tight: typeof exams = [];
+  for (const e of exams) if (await replanIn(tx, m, e.id, (day) => shareOf(e.id, day))) tight.push(e);
+  // Chi non ci sta nella sua parte prende le ore che gli altri esami lasciano vuote: prima chi ha l'esame più vicino.
+  if (exams.length > 1) for (const e of tight.sort((a, b) => a.date.localeCompare(b.date))) await replanIn(tx, m, e.id);
 }
 
 /**
  * Ricalcola i giorni futuri. Ciò che è già in programma per oggi resta (entro le ore di oggi):
  * ricalcolare non deve essere un modo per scappare dagli impegni.
+ * Con `share` l'esame usa solo la sua parte di ogni giorno, senza usa tutto ciò che gli altri non occupano davvero.
+ * Restituisce i minuti di studio che non ci stanno.
  */
-async function replanIn(tx: Tx, m: Member, examId: string, share: (day: Day) => number) {
+async function replanIn(tx: Tx, m: Member, examId: string, share?: (day: Day) => number) {
   const [e] = await tx.select().from(exam).where(eq(exam.id, examId)).for("update");
   const topics = await tx.select().from(topic).where(eq(topic.examId, examId)).orderBy(asc(topic.position));
   const tasks = await tx.select().from(task).where(eq(task.examId, examId));
-  const [others] = await tx
-    .select({ minutes: sql<number>`coalesce(sum(${task.minutes}), 0)::int` })
+  const others = await tx
+    .select({ day: task.day, minutes: sql<number>`sum(${task.minutes})::int` })
     .from(task)
-    .where(and(eq(task.userId, m.userId), ne(task.examId, examId), eq(task.day, m.today), inArray(task.status, ["da_fare", "sospeso", "fatto"])));
+    .where(and(eq(task.userId, m.userId), ne(task.examId, examId), gte(task.day, m.today), inArray(task.status, ["da_fare", "sospeso", "fatto"])))
+    .groupBy(task.day);
+  const busy = new Map(others.map((x) => [x.day, x.minutes]));
+  const busyToday = busy.get(m.today) ?? 0;
 
   // Oggi conta ciò che gli altri esami hanno già in programma; dai giorni dopo ognuno ha la sua parte.
-  const load: Record<Day, number> = { [m.today]: others!.minutes };
-  for (let day = addDays(m.today, 1); day < e!.date; day = addDays(day, 1)) load[day] = Math.round((m.weekly[weekday(day)] ?? 0) * (1 - share(day)));
+  const load: Record<Day, number> = { [m.today]: busyToday };
+  for (let day = addDays(m.today, 1); day < e!.date; day = addDays(day, 1)) load[day] = share ? Math.round((m.weekly[weekday(day)] ?? 0) * (1 - share(day))) : (busy.get(day) ?? 0);
   const todayCapacity = m.weekly[weekday(m.today)] ?? 0;
 
   const knownIds = new Set(topics.filter((t) => t.known).map((t) => t.id));
@@ -217,7 +225,7 @@ async function replanIn(tx: Tx, m: Member, examId: string, share: (day: Day) => 
   }
   // Oggi è già pieno se c'erano impegni o se la giornata sta per finire. Vale anche per quelli degli altri esami,
   // tranne al primo piano: aumentare le ore non deve aggiungere lavoro oggi e far perdere la serie.
-  const hasToday = kept.length > 0 || done.some((t) => t.day === m.today) || (tasks.length > 0 && others!.minutes > 0);
+  const hasToday = kept.length > 0 || done.some((t) => t.day === m.today) || (tasks.length > 0 && busyToday > 0);
   const leftToday = Math.max(0, 23 * 60 - m.minutes);
   load[m.today] = (load[m.today] ?? 0) + (hasToday ? todayCapacity : Math.max(0, todayCapacity - leftToday));
 
@@ -253,6 +261,7 @@ async function replanIn(tx: Tx, m: Member, examId: string, share: (day: Day) => 
     );
   }
   await tx.update(exam).set({ missingMinutes: plan.missingMinutes }).where(eq(exam.id, examId));
+  return plan.missingMinutes;
 }
 
 /** Segna o toglie "Lo so già" su un argomento, conserva eventuali sessioni di studio e ricalcola il piano. */
