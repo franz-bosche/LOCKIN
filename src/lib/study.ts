@@ -146,12 +146,12 @@ export async function replan(m: Member, examId?: string) {
 }
 
 /** Quanto manca a ogni esame ancora da dare e come si dividono le giornate. */
-async function loadBalance(tx: Pick<Tx, "select">, m: Pick<Member, "userId" | "today" | "weekly">, examId = "") {
-  const [all, topics, done] = await Promise.all([
-    tx.select({ id: exam.id, name: exam.name, date: exam.date, missingMinutes: exam.missingMinutes }).from(exam).where(eq(exam.userId, m.userId)),
-    tx.select({ id: topic.id, examId: topic.examId, minutes: topic.minutes, known: topic.known }).from(topic).where(eq(topic.userId, m.userId)),
-    tx.select({ topicId: task.topicId, share: task.share }).from(task).where(and(eq(task.userId, m.userId), eq(task.status, "fatto"))),
-  ]);
+async function loadBalance(tx: Pick<Tx, "select">, m: Pick<Member, "userId" | "today" | "weekly">, examId = "", parallel = false) {
+  const qExams = () => tx.select({ id: exam.id, name: exam.name, date: exam.date, missingMinutes: exam.missingMinutes }).from(exam).where(eq(exam.userId, m.userId));
+  const qTopics = () => tx.select({ id: topic.id, examId: topic.examId, minutes: topic.minutes, known: topic.known }).from(topic).where(eq(topic.userId, m.userId));
+  const qDone = () => tx.select({ topicId: task.topicId, share: task.share }).from(task).where(and(eq(task.userId, m.userId), eq(task.status, "fatto")));
+  // In transazione il client pg è uno solo: query sequenziali; sul pool (db) girano in parallelo.
+  const [all, topics, done] = parallel ? await Promise.all([qExams(), qTopics(), qDone()]) : [await qExams(), await qTopics(), await qDone()];
   const doneShare = new Map<string, number>();
   for (const d of done) doneShare.set(d.topicId, (doneShare.get(d.topicId) ?? 0) + d.share);
   const topicsByExam = new Map<string, typeof topics>();
@@ -569,7 +569,7 @@ export type StudyOverview = {
 /** Visione d'insieme: a quale esame si lavora ogni giorno e da quando conta uno solo. */
 export async function studyOverview(m: Pick<Member, "userId" | "today" | "weekly">): Promise<StudyOverview> {
   const [{ exams, balance }, tasks] = await Promise.all([
-    loadBalance(db, m),
+    loadBalance(db, m, "", true),
     db
       .select({ examId: task.examId, day: task.day, kind: task.kind, status: task.status, minutes: task.minutes })
       .from(task)
