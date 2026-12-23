@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, daysBetween, formatMinutes, isDay, localNow, weekday } from "@/lib/time";
+import { addDays, daysBetween, formatMinutes, isDay, localDateTimeToUtc, localNow, weekday } from "@/lib/time";
 
 describe("tempo", () => {
   it("usa il giorno locale, non quello UTC", () => {
@@ -25,5 +25,18 @@ describe("tempo", () => {
     expect(formatMinutes(45)).toBe("45 min");
     expect(formatMinutes(120)).toBe("2 h");
     expect(formatMinutes(95)).toBe("1 h 35 min");
+  });
+  it("converte giorno e orario locale in UTC gestendo inverno, estate, cambio d'ora, fusi a ovest e orari inesistenti", () => {
+    // Roma inverno (UTC+1) ed estate (UTC+2)
+    expect(localDateTimeToUtc("2027-01-15", "15:00", "Europe/Rome").toISOString()).toBe("2027-01-15T14:00:00.000Z");
+    expect(localDateTimeToUtc("2027-07-15", "15:00", "Europe/Rome").toISOString()).toBe("2027-07-15T13:00:00.000Z");
+    // A cavallo del cambio d'ora (28 marzo 2027)
+    expect(localDateTimeToUtc("2027-03-27", "15:00", "Europe/Rome").toISOString()).toBe("2027-03-27T14:00:00.000Z");
+    expect(localDateTimeToUtc("2027-03-28", "15:00", "Europe/Rome").toISOString()).toBe("2027-03-28T13:00:00.000Z");
+    // Fuso a ovest (New York: UTC-5 inverno, UTC-4 estate)
+    expect(localDateTimeToUtc("2027-01-15", "15:00", "America/New_York").toISOString()).toBe("2027-01-15T20:00:00.000Z");
+    expect(localDateTimeToUtc("2027-07-15", "15:00", "America/New_York").toISOString()).toBe("2027-07-15T19:00:00.000Z");
+    // Orario inesistente nella notte del cambio d'ora (02:30 a Roma il 28 marzo 2027 -> salta in avanti alle 03:30 CEST = 01:30Z)
+    expect(localDateTimeToUtc("2027-03-28", "02:30", "Europe/Rome").toISOString()).toBe("2027-03-28T01:30:00.000Z");
   });
 });

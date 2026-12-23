@@ -424,3 +424,33 @@ test("lo so già toglie dallo studio senza avviso di pagine fuori e si può annu
   const restoredRow = page.locator("details", { has: page.getByText("Tutti gli argomenti") }).locator("li", { hasText: topicTitle });
   await expect(restoredRow.getByText(/pagine \d+-\d+/)).toBeVisible();
 });
+
+test("scarica il calendario .ics del piano dall'esame", async ({ page }) => {
+  await withPlan(page, "dodici@example.com");
+  const openDays = await page.locator("section", { has: page.getByRole("heading", { name: "Il piano" }) }).getByRole("heading", { level: 3 }).count();
+  expect(openDays).toBeGreaterThan(0);
+
+  await expect(page.getByText("Il file è una copia del piano attuale")).toBeVisible();
+  const link = page.getByRole("link", { name: "Scarica calendario (.ics)" });
+  await expect(link).toBeVisible();
+  const href = await link.getAttribute("href");
+  expect(href).toMatch(/^\/api\/calendario\//);
+
+  const response = await page.request.get(href!);
+  expect(response.status()).toBe(200);
+  expect(response.headers()["content-type"]).toContain("text/calendar");
+  expect(response.headers()["cache-control"]).toBe("private, no-store");
+  expect(response.headers()["content-disposition"]).toContain('filename="lockin-algoritmi-e-strutture-dati.ics"');
+
+  const body = await response.text();
+  expect(body).toContain("BEGIN:VCALENDAR\r\n");
+  expect((body.match(/BEGIN:VEVENT/g) ?? []).length).toBe(openDays);
+
+  // Controlla che DTSTART corrisponda esattamente alle 23:59 (impostate in withPlan) nel fuso orario del profilo.
+  const dtMatch = body.match(/DTSTART:(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/);
+  expect(dtMatch).not.toBeNull();
+  const startUtc = new Date(`${dtMatch![1]}-${dtMatch![2]}-${dtMatch![3]}T${dtMatch![4]}:${dtMatch![5]}:${dtMatch![6]}Z`);
+  const tz = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const localHHMM = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(startUtc);
+  expect(localHHMM).toBe("23:59");
+});

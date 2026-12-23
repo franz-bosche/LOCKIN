@@ -8,6 +8,7 @@ import { batches, missingPages, size, slice, withoutRepeats, type Range } from "
 import { CHECK, checkSchema, quote, STUDY, studySchema, TOPICS, topicsSchema } from "./ai/prompts";
 import { UserError } from "./errors";
 import { planExam } from "./planner";
+import { buildExamIcs } from "./calendar";
 import { buildCalendar, buildExamProgress, buildWeeklyHours } from "./progress";
 import { EARLY_CARRIED, isEarly, PASS_MARK, QUESTIONS_PER_CHECK, requiredSeconds, sortTasks } from "./streak";
 import { addDays, localNow, weekday, type Day } from "./time";
@@ -652,4 +653,35 @@ export async function weakSpotsForExam(userId: string, examId: string) {
       ),
     );
   return buildWeakSpots(rows);
+}
+
+/** Genera il file .ics con gli impegni aperti (da_fare/sospeso) da oggi in poi per un esame dell'utente. */
+export async function calendarForExam(userId: string, examId: string, today: Day, mainTime: string, timeZone: string, now = new Date()) {
+  const e = await ownExam(userId, examId);
+  const rows = await db
+    .select({
+      day: task.day,
+      kind: task.kind,
+      title: topic.title,
+      minutes: task.minutes,
+      part: task.part,
+      parts: task.parts,
+    })
+    .from(task)
+    .innerJoin(topic, eq(topic.id, task.topicId))
+    .where(
+      and(
+        eq(task.userId, userId),
+        eq(topic.userId, userId),
+        eq(task.examId, examId),
+        gte(task.day, today),
+        inArray(task.status, ["da_fare", "sospeso"]),
+      ),
+    )
+    .orderBy(asc(task.day), asc(task.sort));
+
+  return {
+    examName: e.name,
+    ics: buildExamIcs({ examId: e.id, examName: e.name, mainTime, timeZone, tasks: rows, now }),
+  };
 }

@@ -55,6 +55,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
   const knownCount = rows.filter((t) => t.known).length;
   const titles = new Map(topics.map((t) => [t.id, t.title]));
   const visible = tasks.filter((x) => x.status !== "perso" && x.day >= today);
+  const hasExportable = visible.some((x) => x.status === "da_fare" || x.status === "sospeso");
   const agenda = [...new Set(visible.map((x) => x.day))].map((day) => ({ day, items: visible.filter((x) => x.day === day) }));
   // Solo dei materiali già nel piano: quelli nuovi hanno il loro bottone.
   const left = materials
@@ -129,6 +130,14 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
           {connection && (
             <div className="mb-5">
               <Preparer topics={rows.filter((t) => !t.prepared && !t.done && !t.known).slice(0, 2)} />
+            </div>
+          )}
+          {hasExportable && (
+            <div className="mb-6 space-y-2">
+              <ButtonLink href={`/api/calendario/${id}`} kind="secondary" external>
+                Scarica calendario (.ics)
+              </ButtonLink>
+              <p className="text-sm text-soft">Il file è una copia del piano attuale: se il piano cambia, va riscaricato.</p>
             </div>
           )}
           <ol>
