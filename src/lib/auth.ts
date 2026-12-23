@@ -13,7 +13,7 @@ export const auth = betterAuth({
   baseURL: baseUrl(),
   database: drizzleAdapter(db, { provider: "pg", schema }),
   socialProviders: googleEnabled
-    ? { google: { clientId: process.env.GOOGLE_CLIENT_ID!, clientSecret: process.env.GOOGLE_CLIENT_SECRET! } }
+    ? { google: { clientId: process.env.GOOGLE_CLIENT_ID!, clientSecret: process.env.GOOGLE_CLIENT_SECRET!, prompt: "select_account" } }
     : {},
   rateLimit: { storage: "database" },
   plugins: [

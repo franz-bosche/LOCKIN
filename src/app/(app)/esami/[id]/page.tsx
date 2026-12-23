@@ -41,8 +41,8 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
   const rows = topics.map((t) => {
     const mine = tasks.filter((x) => x.topicId === t.id);
     const study = mine.filter((x) => x.kind === "studio");
-    const next = mine.find((x) => x.status === "da_fare" || x.status === "sospeso");
-    return { ...t, done: study.length > 0 && study.every((x) => x.status === "fatto"), next };
+    const [next, ...later] = mine.filter((x) => x.status === "da_fare" || x.status === "sospeso");
+    return { ...t, done: study.length > 0 && study.every((x) => x.status === "fatto"), next, later };
   });
 
   return (
@@ -111,7 +111,14 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
             {rows.map((t) => (
               <li key={t.id} className="border-t-2 border-line">
                 <Link href={`/argomento/${t.id}`} className="flex min-h-11 items-baseline justify-between gap-4 py-3">
-                  <span className={`text-lg leading-snug font-semibold ${t.done ? "text-done" : ""}`}>{t.title}</span>
+                  <span className="min-w-0">
+                    <span className={`block text-lg leading-snug font-semibold ${t.done ? "text-done" : ""}`}>{t.title}</span>
+                    {t.later.length > 0 && (
+                      <span className="block text-base text-soft">
+                        Poi {t.later.map((x) => `${x.kind === "ripasso" ? "ripasso " : ""}${formatDay(x.day, { weekday: "short", day: "numeric", month: "short" })}`).join(", ")}
+                      </span>
+                    )}
+                  </span>
                   <span className="shrink-0 text-right text-base text-soft">
                     {t.next ? (
                       <>
@@ -140,7 +147,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
             </ActionButton>
           </div>
         )}
-        <MoveExam key={e.date} examId={id} date={e.date} min={addDays(today, 1)} />
+        <MoveExam examId={id} date={e.date} min={addDays(today, 1)} />
         <ActionButton kind="plain" action={deleteExam.bind(null, id)} confirm="Tocca ancora per eliminare tutto">
           Elimina esame, materiali e piano
         </ActionButton>
