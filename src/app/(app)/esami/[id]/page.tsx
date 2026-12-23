@@ -55,6 +55,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
   const knownCount = rows.filter((t) => t.known).length;
   const titles = new Map(topics.map((t) => [t.id, t.title]));
   const visible = tasks.filter((x) => x.status !== "perso" && x.day >= today);
+  const hasExportable = visible.some((x) => x.status === "da_fare" || x.status === "sospeso");
   const agenda = [...new Set(visible.map((x) => x.day))].map((day) => ({ day, items: visible.filter((x) => x.day === day) }));
   // Solo dei materiali già nel piano: quelli nuovi hanno il loro bottone.
   const left = materials
@@ -131,6 +132,14 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
               <Preparer topics={rows.filter((t) => !t.prepared && !t.done && !t.known).slice(0, 2)} />
             </div>
           )}
+          {hasExportable && (
+            <div className="mb-6 space-y-2">
+              <ButtonLink href={`/api/calendario/${id}`} kind="secondary" external>
+                Scarica calendario (.ics)
+              </ButtonLink>
+              <p className="text-sm text-soft">Il file è una copia del piano attuale: se il piano cambia, va riscaricato.</p>
+            </div>
+          )}
           <ol>
             {agenda.map(({ day, items }) => (
               <li key={day} className="border-t-2 border-line py-3">
@@ -199,7 +208,15 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
           </details>
           <details className="mt-6 border-t-2 border-line pt-4">
             <summary className="min-h-11 cursor-pointer font-semibold">Tutti gli argomenti</summary>
-            <ol>
+            {hasExportable && (
+            <div className="mb-6 space-y-2">
+              <ButtonLink href={`/api/calendario/${id}`} kind="secondary" external>
+                Scarica calendario (.ics)
+              </ButtonLink>
+              <p className="text-sm text-soft">Il file è una copia del piano attuale: se il piano cambia, va riscaricato.</p>
+            </div>
+          )}
+          <ol>
               {rows.map((t) => (
                 <li key={t.id} className="border-t-2 border-line">
                   <Link href={`/argomento/${t.id}`} className="flex min-h-11 items-baseline justify-between gap-4 py-3">

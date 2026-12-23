@@ -62,6 +62,25 @@ export function parseTime(hhmm: string) {
   return h! * 60 + m!;
 }
 
+function tzOffsetMinutes(utcMs: number, tz: string) {
+  const local = localNow(new Date(utcMs), tz);
+  const [y, mo, d] = local.day.split("-").map(Number);
+  const localAsUtc = Date.UTC(y!, mo! - 1, d!, Math.floor(local.minutes / 60), local.minutes % 60);
+  return (localAsUtc - utcMs) / 60_000;
+}
+
+/** Converte giorno locale + "HH:MM" nel fuso orario dell'utente in un istante UTC (gestisce ora legale e orari inesistenti). */
+export function localDateTimeToUtc(day: Day, hhmm: string, tz: string): Date {
+  const [y, mo, d] = day.split("-").map(Number);
+  const [h, m] = hhmm.split(":").map(Number);
+  const target = Date.UTC(y!, mo! - 1, d!, h!, m!, 0, 0);
+  const off1 = tzOffsetMinutes(target, tz);
+  let candidate = target - off1 * 60_000;
+  const off2 = tzOffsetMinutes(candidate, tz);
+  if (off2 !== off1) candidate = target - off2 * 60_000;
+  return new Date(candidate);
+}
+
 export function formatDay(day: Day, options: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long" }) {
   return new Intl.DateTimeFormat("it-IT", { ...options, timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 }
