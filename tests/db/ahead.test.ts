@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db, exam, profile, studySession, task, topic, user } from "@/db";
+import { closeUserDays } from "@/lib/days";
 import { runTick } from "@/lib/notify/tick";
 import { EARLY_CARRIED } from "@/lib/streak";
 import { nextTask } from "@/lib/study";
@@ -8,6 +9,7 @@ import { addDays, localNow } from "@/lib/time";
 
 const { day: today } = localNow(new Date(), "Europe/Rome");
 let currentUserId = "";
+let currentDay = today;
 const redirectMock = vi.fn();
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -17,7 +19,7 @@ vi.mock("@/lib/user", () => ({
   requireMember: vi.fn(async () => ({
     user: { id: currentUserId },
     profile: { weekly: Array(7).fill(120) },
-    today,
+    today: currentDay,
     minutes: 9 * 60,
   })),
 }));
@@ -75,6 +77,7 @@ async function setupUser(todayStatus: "fatto" | "da_fare" = "fatto", futureCount
 }
 
 beforeEach(async () => {
+  currentDay = today;
   redirectMock.mockReset();
   await db.delete(user);
 });
@@ -155,5 +158,50 @@ describe("startAhead", () => {
 
     await runTick(evening, send);
     expect(sent).toEqual([]);
+  });
+
+  it("in un giorno vuoto anticipa il successivo e, se chiuso, la serie cresce di 1", async () => {
+    const { userId, futureTasks } = await setupUser("fatto", 2);
+    currentUserId = userId;
+
+    // Chiudo anche l'impegno di domani oggi, così domani è un giorno vuoto.
+    await startAhead();
+    await db.update(task).set({ status: "fatto", doneAt: new Date() }).where(eq(task.id, futureTasks[0]!.id));
+
+    const day1 = addDays(today, 1);
+    const p1 = await closeUserDays(userId, day1);
+    expect(p1!.streak).toBe(1);
+
+    // Nel giorno vuoto anticipo l'impegno successivo e lo chiudo.
+    currentDay = day1;
+    const r = await startAhead();
+    expect(r).toBeUndefined();
+    const [moved] = await db.select().from(task).where(eq(task.id, futureTasks[1]!.id));
+    expect(moved).toMatchObject({ day: day1, carried: EARLY_CARRIED, status: "da_fare" });
+
+    await db.update(task).set({ status: "fatto", doneAt: new Date() }).where(eq(task.id, futureTasks[1]!.id));
+
+    const p2 = await closeUserDays(userId, addDays(today, 2));
+    expect(p2!.streak).toBe(p1!.streak + 1);
+  });
+
+  it("in un giorno vuoto un anticipato lasciato aperto lascia la serie uguale", async () => {
+    const { userId, futureTasks } = await setupUser("fatto", 2);
+    currentUserId = userId;
+
+    await startAhead();
+    await db.update(task).set({ status: "fatto", doneAt: new Date() }).where(eq(task.id, futureTasks[0]!.id));
+
+    const day1 = addDays(today, 1);
+    const p1 = await closeUserDays(userId, day1);
+    expect(p1!.streak).toBe(1);
+
+    // Nel giorno vuoto anticipo ma lascio aperto.
+    currentDay = day1;
+    const r = await startAhead();
+    expect(r).toBeUndefined();
+
+    const p2 = await closeUserDays(userId, addDays(today, 2));
+    expect(p2!.streak).toBe(p1!.streak);
   });
 });

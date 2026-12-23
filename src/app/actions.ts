@@ -225,7 +225,6 @@ export async function startAhead(): Promise<Result> {
         .select({ status: task.status })
         .from(task)
         .where(and(eq(task.userId, m.userId), eq(task.day, m.today), ne(task.status, "perso")));
-      if (!todayTasks.length) throw new UserError("Oggi non ci sono impegni da chiudere.");
       if (todayTasks.some((t) => t.status !== "fatto")) throw new UserError("Chiudi prima gli impegni di oggi.");
 
       const [next] = await tx

@@ -69,7 +69,7 @@ export default async function Today() {
   const open = tasks.filter((t) => t.status !== "fatto");
   const late = !paused && !started && openDue.length > 0 && minutes > parseTime(profile.mainTime);
   const days = daysBetween(today, exam.date);
-  const canAdvance = tasks.length > 0 && open.length === 0 && !paused;
+  const canAdvance = open.length === 0 && !paused;
   const next = !tasks.length || canAdvance ? await nextTask(user.id, today) : null;
 
   return (
@@ -117,7 +117,7 @@ export default async function Today() {
             Apri il materiale
           </Link>
         </section>
-      ) : tasks.length === 0 ? (
+      ) : tasks.length === 0 && !(canAdvance && next) ? (
         <section className="mt-10">
           <h2 className="heading">Oggi niente in programma</h2>
           <p className="mt-2 text-soft">
@@ -168,8 +168,8 @@ export default async function Today() {
       )}
 
       {canAdvance && next && (
-        <section className="mt-12 border-t-2 border-line pt-8">
-          <h2 className="heading">Hai finito. Vuoi portarti avanti?</h2>
+        <section className={tasks.length === 0 ? "mt-10" : "mt-12 border-t-2 border-line pt-8"}>
+          <h2 className="heading">{tasks.length === 0 ? "Oggi sei libero. Vuoi portarti avanti?" : "Hai finito. Vuoi portarti avanti?"}</h2>
           <p className="mt-2 text-lg font-semibold">{label(next)}</p>
           <p className="mt-1 mb-5 text-soft">
             {next.examName}, {formatMinutes(next.minutes)} · {formatDay(next.day)}

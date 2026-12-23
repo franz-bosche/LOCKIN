@@ -348,4 +348,13 @@ test("studiare in anticipo e non finire non fa perdere la serie", async ({ page 
   await expect(earlySection).toBeVisible();
   await expect(earlySection.getByText("Verificato")).toBeVisible();
   await expect(earlySection.getByRole("button")).toHaveCount(0);
+
+  // Passa un altro giorno: oggi è vuoto (l'impegno di oggi è già stato chiuso ieri), quindi propone di portarsi avanti.
+  await dayPasses("otto@example.com");
+  await page.goto("/oggi");
+  await expect(page.getByRole("heading", { name: "Oggi sei libero. Vuoi portarti avanti?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Oggi niente in programma" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Porta avanti e inizia" }).click();
+  await expect(page).toHaveURL(/\/sessione\//);
+  await expect(page.getByRole("timer")).toBeVisible();
 });
