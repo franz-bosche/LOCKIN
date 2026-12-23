@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeDays, requiredSeconds, sortTasks, type OpenTask } from "@/lib/streak";
+import { closeDays, EARLY_CARRIED, requiredSeconds, sortTasks, type OpenTask } from "@/lib/streak";
 
 const task = (over: Partial<OpenTask> = {}): OpenTask => ({
   id: "a",
@@ -53,6 +53,27 @@ describe("closeDays", () => {
   it("chiude come perso ciò che arriva al giorno dell'esame", () => {
     const r = closeDays({ ...base, tasks: [task({ examDate: "2027-01-05" })] });
     expect(r.changed[0]!.status).toBe("perso");
+  });
+
+  it("impegno fatto + anticipato aperto tiene la serie e riporta l'anticipato a domani con carried 0", () => {
+    const r = closeDays({ ...base, tasks: [task({ status: "fatto" }), task({ id: "b", carried: EARLY_CARRIED })] });
+    expect(r.streak).toBe(6);
+    expect(r.results[0]).toMatchObject({ outcome: "tenuto", open: 0 });
+    expect(r.changed).toEqual([task({ id: "b", day: "2027-01-05", carried: 0 })]);
+  });
+
+  it("solo anticipato aperto non dà tenuto e non allunga la serie", () => {
+    const r = closeDays({ ...base, tasks: [task({ id: "b", carried: EARLY_CARRIED })] });
+    expect(r.streak).toBe(5);
+    expect(r.results[0]).toMatchObject({ outcome: "vuoto", open: 0 });
+    expect(r.changed).toEqual([task({ id: "b", day: "2027-01-05", carried: 0 })]);
+  });
+
+  it("un anticipato non finito torna normale il giorno dopo e se saltato azzera la serie", () => {
+    const r = closeDays({ ...base, today: "2027-01-06", tasks: [task({ status: "fatto" }), task({ id: "b", carried: EARLY_CARRIED })] });
+    expect(r.results.map((d) => d.outcome)).toEqual(["tenuto", "saltato"]);
+    expect(r.streak).toBe(0);
+    expect(r.changed).toEqual([task({ id: "b", day: "2027-01-06", carried: 1 })]);
   });
 });
 

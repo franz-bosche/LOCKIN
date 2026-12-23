@@ -6,21 +6,24 @@ import { Preparer } from "@/components/preparer";
 import { SkipAnswer } from "@/components/skip-answer";
 import { StartButton } from "@/components/start-button";
 import { ButtonLink, DaysLeft, Page } from "@/components/ui";
-import { endPause } from "@/app/actions";
+import { endPause, startAhead } from "@/app/actions";
 import { aiConnection, db, dayLog, pause } from "@/db";
+import { isEarly } from "@/lib/streak";
 import { dueCardCount, nextTask, startedToday, tasksForToday, upcomingExams, type TodayTask } from "@/lib/study";
 import { addDays, daysBetween, formatDay, formatMinutes, parseTime } from "@/lib/time";
 import { requireMember } from "@/lib/user";
 
 export const metadata: Metadata = { title: "Oggi" };
 
-const label = (t: TodayTask) => `${t.kind === "ripasso" ? "Ripassa: " : ""}${t.title}${t.parts > 1 ? ` (parte ${t.part} di ${t.parts})` : ""}`;
+const label = (t: Pick<TodayTask, "kind" | "title" | "part" | "parts">) =>
+  `${t.kind === "ripasso" ? "Ripassa: " : ""}${t.title}${t.parts > 1 ? ` (parte ${t.part} di ${t.parts})` : ""}`;
 
 function detail(t: TodayTask) {
   const base = `${t.examName}, ${formatMinutes(t.minutes)}`;
   if (t.status === "fatto") return "Verificato";
   if (t.status === "sospeso") return `${t.examName}. Verifica in sospeso: la tua AI non ha risposto`;
-  return t.carried ? `${base}. Recupero, rimandato ${t.carried === 1 ? "una volta" : `${t.carried} volte`}` : base;
+  if (isEarly(t)) return `${base}. Portato avanti per oggi`;
+  return t.carried > 0 ? `${base}. Recupero, rimandato ${t.carried === 1 ? "una volta" : `${t.carried} volte`}` : base;
 }
 
 export default async function Today() {
@@ -59,11 +62,15 @@ export default async function Today() {
       </Page>
     );
 
-  const [main, ...rest] = tasks;
+  const scheduled = tasks.filter((t) => !isEarly(t));
+  const early = tasks.filter(isEarly);
+  const [main, ...rest] = scheduled;
+  const openDue = scheduled.filter((t) => t.status !== "fatto");
   const open = tasks.filter((t) => t.status !== "fatto");
-  const late = !paused && !started && open.length > 0 && minutes > parseTime(profile.mainTime);
+  const late = !paused && !started && openDue.length > 0 && minutes > parseTime(profile.mainTime);
   const days = daysBetween(today, exam.date);
-  const next = tasks.length ? null : await nextTask(user.id, today);
+  const canAdvance = open.length === 0 && !paused;
+  const next = !tasks.length || canAdvance ? await nextTask(user.id, today) : null;
 
   return (
     <Page field={late ? "debito" : undefined}>
@@ -110,7 +117,7 @@ export default async function Today() {
             Apri il materiale
           </Link>
         </section>
-      ) : (
+      ) : tasks.length === 0 && !(canAdvance && next) ? (
         <section className="mt-10">
           <h2 className="heading">Oggi niente in programma</h2>
           <p className="mt-2 text-soft">
@@ -122,7 +129,7 @@ export default async function Today() {
             </ButtonLink>
           )}
         </section>
-      )}
+      ) : null}
 
       {rest.length > 0 && (
         <section className="mt-12">
@@ -138,6 +145,36 @@ export default async function Today() {
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {early.length > 0 && (
+        <section className="mt-12">
+          <h2 className="heading mb-2">Portato avanti</h2>
+          <ul>
+            {early.map((t) => (
+              <li key={t.id} className="flex items-center justify-between gap-4 border-t-2 border-line py-4">
+                <Link href={`/argomento/${t.topicId}`} className="min-w-0">
+                  <span className={`block text-lg leading-snug font-semibold ${t.status === "fatto" ? "text-done" : ""}`}>{label(t)}</span>
+                  <span className="text-base text-soft">{detail(t)}</span>
+                </Link>
+                {t.status !== "fatto" && (
+                  <StartButton taskId={t.id} label={t.status === "sospeso" ? "Riprova" : "Riprendi"} describe={t.title} />
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {canAdvance && next && (
+        <section className={tasks.length === 0 ? "mt-10" : "mt-12 border-t-2 border-line pt-8"}>
+          <h2 className="heading">{tasks.length === 0 ? "Oggi sei libero. Vuoi portarti avanti?" : "Hai finito. Vuoi portarti avanti?"}</h2>
+          <p className="mt-2 text-lg font-semibold">{label(next)}</p>
+          <p className="mt-1 mb-5 text-soft">
+            {next.examName}, {formatMinutes(next.minutes)} · {formatDay(next.day)}
+          </p>
+          <ActionButton action={startAhead}>Porta avanti e inizia</ActionButton>
         </section>
       )}
 

@@ -477,11 +477,20 @@ export async function dueCardCount(userId: string) {
 
 export async function nextTask(userId: string, today: Day) {
   const [t] = await db
-    .select({ day: task.day, title: topic.title })
+    .select({
+      day: task.day,
+      title: topic.title,
+      kind: task.kind,
+      minutes: task.minutes,
+      part: task.part,
+      parts: task.parts,
+      examName: exam.name,
+    })
     .from(task)
     .innerJoin(topic, eq(topic.id, task.topicId))
-    .where(and(eq(task.userId, userId), gt(task.day, today), eq(task.status, "da_fare")))
-    .orderBy(asc(task.day), asc(task.sort))
+    .innerJoin(exam, eq(exam.id, task.examId))
+    .where(and(eq(task.userId, userId), gt(task.day, today), eq(task.status, "da_fare"), gt(exam.date, today)))
+    .orderBy(asc(task.day), asc(exam.date), asc(task.sort))
     .limit(1);
   return t ?? null;
 }

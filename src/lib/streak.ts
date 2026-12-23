@@ -1,5 +1,9 @@
 import { addDays, type Day } from "./time";
 
+/** Valore di `carried` per un impegno spostato a oggi in anticipo per scelta dello studente. */
+export const EARLY_CARRIED = -1;
+export const isEarly = (t: { carried: number }) => t.carried === EARLY_CARRIED;
+
 export type OpenTask = {
   id: string;
   day: Day;
@@ -33,7 +37,8 @@ export function closeDays(input: CloseInput) {
     const open = tasks.filter((t) => (t.status === "da_fare" || t.status === "sospeso") && t.day <= day);
     const done = tasks.some((t) => t.status === "fatto" && t.day === day);
     const paused = input.pauses.some((p) => p.from <= day && day <= p.to);
-    const missed = paused ? [] : open.filter((t) => !(t.status === "sospeso" && t.suspendedOn === day));
+    const due = open.filter((t) => !isEarly(t));
+    const missed = paused ? [] : due.filter((t) => !(t.status === "sospeso" && t.suspendedOn === day));
 
     const streakBefore = streak;
     let outcome: Outcome;
@@ -41,7 +46,7 @@ export function closeDays(input: CloseInput) {
     else if (missed.length) {
       outcome = "saltato";
       streak = 0;
-    } else if (open.length || done) {
+    } else if (due.length || done) {
       outcome = "tenuto";
       streak++;
       best = Math.max(best, streak);
@@ -50,6 +55,7 @@ export function closeDays(input: CloseInput) {
 
     for (const t of missed) t.carried++;
     for (const t of open) {
+      if (isEarly(t)) t.carried = 0;
       t.day = next;
       if (next >= t.examDate) t.status = "perso";
     }
