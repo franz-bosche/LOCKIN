@@ -31,10 +31,11 @@ beforeEach(async () => {
 describe("setTopicKnown", () => {
   it("toglie gli impegni futuri, tiene i ripassi, conserva sessioni/checks, non segna pagine fuori e su annulla rimette lo studio", async () => {
     const { m, examId, topics } = await setupPlanned();
+    const lastTopic = topics.at(-1)!;
     const futureStudio = await db
       .select()
       .from(task)
-      .where(and(eq(task.examId, examId), gt(task.day, today), eq(task.kind, "studio")));
+      .where(and(eq(task.examId, examId), eq(task.topicId, lastTopic.id), gt(task.day, today), eq(task.kind, "studio")));
     const target = futureStudio[0]!;
     const sessionId = await startSession(m.userId, target.id);
     await db
