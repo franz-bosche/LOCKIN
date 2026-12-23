@@ -48,6 +48,14 @@ describe("planExam", () => {
     expect(new Set(tasks.filter((t) => t.kind === "studio").map((t) => t.topicId)).size).toBe(20);
   });
 
+  it("con poca materia e oggi già pieno, lo studio finisce domani e i ripassi restano alla fine", () => {
+    const { tasks } = planExam({ topics: topics(1, 40), reviews: topics(3, 40), today: "2026-12-23", examDate: "2027-01-08", weekly: every(120), load: { "2026-12-23": 120 } });
+    expect(tasks.filter((t) => t.kind === "studio").map((t) => t.day)).toEqual(["2026-12-24"]);
+    const review = tasks.filter((t) => t.kind === "ripasso");
+    expect(review).toHaveLength(3);
+    expect(review.every((t) => t.day >= "2027-01-05")).toBe(true);
+  });
+
   it("divide in parti gli argomenti lunghi", () => {
     const { tasks } = planExam({ topics: topics(1, 150), today: "2027-01-04", examDate: "2027-01-14", weekly: every(120) });
     expect(tasks.filter((t) => t.kind === "studio").map((t) => `${t.part}/${t.parts}`)).toEqual(["1/3", "2/3", "3/3"]);

@@ -77,7 +77,14 @@ test("dall'iscrizione alla verifica superata", async ({ page }) => {
   await page.goto("/");
   await shot(page, "01-ingresso");
   await withPlan(page, "uno@example.com");
+  await expect(page.getByText(/^Poi .*ripasso /).first()).toBeVisible();
   await shot(page, "04-esame");
+  const moved = new Date(Date.now() + 25 * 86_400_000).toISOString().slice(0, 10);
+  await page.getByLabel("Data dell'esame").fill(moved);
+  await page.getByRole("button", { name: "Sposta l'esame" }).click();
+  await expect(page.getByText("Data spostata e piano ricalcolato.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Data dell'esame")).toHaveValue(moved);
 
   await page.getByRole("link", { name: "Oggi", exact: true }).click();
   await expect(page.getByText("Sessione principale, alle 23:59")).toBeVisible();
@@ -237,6 +244,7 @@ test("il login con Google parte con l'indirizzo giusto", async ({ page, baseURL 
   await page.waitForURL("https://accounts.google.com/**");
   const asked = new URL(page.url()).searchParams;
   expect(asked.get("client_id")).toBe("client-di-prova");
+  expect(asked.get("prompt")).toBe("select_account");
   expect(asked.get("redirect_uri")).toBe(`${baseURL}/api/auth/callback/google`);
 });
 
