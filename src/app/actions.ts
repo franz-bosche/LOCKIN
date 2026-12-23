@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -255,18 +255,11 @@ export async function explainSkip(skipped: string, reason: "voglia" | "tempo" | 
       const [log] = await tx.select().from(dayLog).where(and(eq(dayLog.userId, m.userId), eq(dayLog.day, d), eq(dayLog.outcome, "saltato"), isNull(dayLog.reason)));
       if (!p || !log) return;
       if (why === "male") {
-        const [recent, laterSkip] = await Promise.all([
-          tx
-            .select({ day: dayLog.day })
-            .from(dayLog)
-            .where(and(eq(dayLog.userId, m.userId), eq(dayLog.reason, "male"), eq(dayLog.outcome, "pausa"), gte(dayLog.day, addDays(m.today, -30)))),
-          tx
-            .select({ day: dayLog.day })
-            .from(dayLog)
-            .where(and(eq(dayLog.userId, m.userId), gt(dayLog.day, d), eq(dayLog.outcome, "saltato")))
-            .limit(1),
-        ]);
-        restored = recent.length < SICK_LIMIT && laterSkip.length === 0;
+        const recent = await tx
+          .select({ day: dayLog.day })
+          .from(dayLog)
+          .where(and(eq(dayLog.userId, m.userId), eq(dayLog.reason, "male"), eq(dayLog.outcome, "pausa"), gte(dayLog.day, addDays(m.today, -30))));
+        restored = recent.length < SICK_LIMIT;
       }
       await tx
         .update(dayLog)
