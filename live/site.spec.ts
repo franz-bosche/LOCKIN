@@ -18,12 +18,17 @@ test("la pagina iniziale si apre senza errori", async ({ page }) => {
 // Prima di aprire Google il sito salva la richiesta nel database: se il database è giù, questo test fallisce.
 test("il login arriva a Google e Google accetta l'indirizzo", async ({ page, baseURL }) => {
   await page.goto("/");
-  const asked = page.waitForRequest((r) => r.url().startsWith("https://accounts.google.com/"));
+  const asking = page.waitForRequest((r) => r.url().startsWith("https://accounts.google.com/"));
   await page.getByRole("button", { name: "Entra con Google" }).click();
-  expect(new URL((await asked).url()).searchParams.get("redirect_uri")).toBe(`${baseURL}/api/auth/callback/google`);
-  // Con un client o un indirizzo sbagliato Google mostra una pagina d'errore, senza il campo per l'email.
-  await expect(page.locator('input[type="email"]')).toBeVisible();
-  expect(page.url()).not.toContain("/error");
+  const asked = new URL((await asking).url());
+  expect(asked.searchParams.get("redirect_uri")).toBe(`${baseURL}/api/auth/callback/google`);
+  // Google apre la scelta dell'account solo se riconosce sia l'app sia l'indirizzo.
+  await expect(page).toHaveURL(/^https:\/\/accounts\.google\.com\/.*signin\/identifier/);
+
+  // Controprova: con un indirizzo mai registrato deve aprire la pagina d'errore.
+  asked.searchParams.set("redirect_uri", "https://sbagliato.example/api/auth/callback/google");
+  await page.goto(asked.href);
+  await expect(page).toHaveURL(/^https:\/\/accounts\.google\.com\/signin\/oauth\/error/);
 });
 
 test("dall'altro indirizzo non si resta bloccati", async ({ request, baseURL }) => {
