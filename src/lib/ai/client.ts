@@ -44,7 +44,7 @@ async function connect(userId: string) {
     .values({ userId, day, requests: 1 })
     .onConflictDoUpdate({ target: [aiUsage.userId, aiUsage.day], set: { requests: sql`${aiUsage.requests} + 1` } });
   const models = candidates(c.provider, c.model);
-  return { models, create: (model: string) => createModel(c.provider, key, model), vision: c.vision };
+  return { provider: c.provider, models, create: (model: string) => createModel(c.provider, key, model), vision: c.vision };
 }
 
 const RULES = `Sei il motore di Lock In, un'app che prepara studenti universitari italiani agli esami.
@@ -55,10 +55,10 @@ export type Image = { mediaType: string; base64: string };
 
 export async function ask<T>(
   userId: string,
-  { instructions, prompt, images = [], schema }: { instructions: string; prompt: string; images?: Image[]; schema: z.ZodType<T> },
+  { instructions, prompt, images = [], schema, careful = false }: { instructions: string; prompt: string; images?: Image[]; schema: z.ZodType<T>; careful?: boolean },
 ): Promise<T> {
   try {
-    const { models, create, vision } = await connect(userId);
+    const { provider, models, create, vision } = await connect(userId);
     const { result } = await firstWorking(models, (model) =>
       generateText({
         model: create(model),
@@ -73,6 +73,8 @@ export async function ask<T>(
           },
         ],
         output: Output.object({ schema }),
+        // Gemini di suo ragiona a lungo e può superare il tempo: per preparare basta poco, per correggere no.
+        ...(provider === "google" && !careful && { reasoning: "low" as const }),
         maxRetries: 1,
         timeout: attemptMs(models),
       }),

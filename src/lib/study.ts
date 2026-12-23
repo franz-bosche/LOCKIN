@@ -325,6 +325,7 @@ export async function verifySession(m: Pick<Member, "userId" | "today">, session
       ].join("\n\n"),
       images: [photo],
       schema: checkSchema,
+      careful: true,
     });
     if (result.results.length !== questions.length) throw new AiError("formato");
   } catch (error) {
