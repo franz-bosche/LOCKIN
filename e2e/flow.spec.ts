@@ -535,7 +535,7 @@ test("simulazione d'esame: avvia, il timer continua dopo reload, consegna, voto 
 });
 
 test("visione d'insieme su Oggi: nascosta con 1 esame, visibile con 2 e senza sbordi a 320px", async ({ page }) => {
-  await withPlan(page, "quattordici@example.com");
+  await withPlan(page, "visione@example.com");
 
   // Con un solo esame la visione d'insieme non compare.
   await page.getByRole("link", { name: "Oggi", exact: true }).click();
