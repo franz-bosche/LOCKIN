@@ -282,17 +282,20 @@ export async function startPause(days: number): Promise<Result> {
   const m = await member();
   return attempt(async () => {
     const n = z.number().int().min(1).max(14).parse(days);
-    const [last] = await db.select().from(pause).where(eq(pause.userId, m.userId)).orderBy(desc(pause.to)).limit(1);
-    if (last && last.to >= m.today) throw new UserError("Sei già in pausa.");
-    const windowStart = addDays(m.today, -60);
-    const recent = await db.select().from(pause).where(and(eq(pause.userId, m.userId), gte(pause.to, windowStart)));
-    const used = recent.reduce((s, p) => {
-      const from = p.from < windowStart ? windowStart : p.from;
-      const to = p.to > m.today ? m.today : p.to;
-      return to < from ? s : s + (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
-    }, 0);
-    if (used + n > 21) throw new UserError("Hai già usato 21 giorni di pausa negli ultimi due mesi. Sposta la data dell'esame.");
-    await db.insert(pause).values({ userId: m.userId, from: m.today, to: addDays(m.today, n - 1) });
+    await db.transaction(async (tx) => {
+      await tx.select({ userId: profile.userId }).from(profile).where(eq(profile.userId, m.userId)).for("update");
+      const [last] = await tx.select().from(pause).where(eq(pause.userId, m.userId)).orderBy(desc(pause.to)).limit(1);
+      if (last && last.to >= m.today) throw new UserError("Sei già in pausa.");
+      const windowStart = addDays(m.today, -60);
+      const recent = await tx.select().from(pause).where(and(eq(pause.userId, m.userId), gte(pause.to, windowStart)));
+      const used = recent.reduce((s, p) => {
+        const from = p.from < windowStart ? windowStart : p.from;
+        const to = p.to > m.today ? m.today : p.to;
+        return to < from ? s : s + (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+      }, 0);
+      if (used + n > 21) throw new UserError("Hai già usato 21 giorni di pausa negli ultimi due mesi. Sposta la data dell'esame.");
+      await tx.insert(pause).values({ userId: m.userId, from: m.today, to: addDays(m.today, n - 1) });
+    });
     revalidatePath("/", "layout");
   });
 }

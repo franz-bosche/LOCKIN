@@ -12,6 +12,7 @@ const config: NextConfig = {
           { key: "X-Lockin-Version", value: process.env.VERCEL_GIT_COMMIT_SHA || "locale" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "microphone=(), geolocation=()" },
         ],
