@@ -454,3 +454,40 @@ test("scarica il calendario .ics del piano dall'esame", async ({ page }) => {
   const localHHMM = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(startUtc);
   expect(localHHMM).toBe("23:59");
 });
+
+test("simulazione d'esame: avvia, il timer continua dopo reload, consegna, voto e correzioni", async ({ page }) => {
+  await withPlan(page, "tredici@example.com");
+  const examUrl = page.url();
+  // Attende che Preparer prepari almeno un argomento (8 domande pronte >= 6).
+  await expect(page.getByRole("button", { name: "Avvia simulazione (45 min)" })).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Avvia simulazione (45 min)" }).click();
+  await expect(page).toHaveURL(/\/simulazione\//);
+  await expect(page.getByRole("timer")).toBeVisible();
+
+  // Simula 5 minuti trascorsi sul server e ricarica: il timer non riparte da 45:00.
+  await sql("update exam_simulation set started_at = now() - interval '5 minutes' where user_id = (select id from \"user\" where email = 'tredici@example.com')");
+  await page.reload();
+  const timerText = (await page.getByRole("timer").textContent())!.trim();
+  expect(timerText).toMatch(/^39:|^40:00$/);
+
+  const boxes = await page.getByRole("textbox").all();
+  expect(boxes).toHaveLength(6);
+  await boxes[0]!.fill("giusto 1");
+  await boxes[1]!.fill("giusto 2");
+  await boxes[2]!.fill("giusto 3");
+  await boxes[3]!.fill("giusto 4");
+  await boxes[4]!.fill("parziale 5");
+  await boxes[5]!.fill("sbagliata 6");
+
+  await page.getByRole("button", { name: "Consegna simulazione" }).click();
+  await expect(page.getByRole("heading", { name: "23/30" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Il voto è indicativo")).toBeVisible();
+  await expect(page.getByText("Giusta").first()).toBeVisible();
+  await expect(page.getByText("Parziale").first()).toBeVisible();
+  await expect(page.getByText("Sbagliata").first()).toBeVisible();
+  await expect(page.locator('a[href^="/argomento/"]').first()).toBeVisible();
+
+  // Sulla pagina dell'esame compare la simulazione passata con il voto.
+  await page.goto(examUrl);
+  await expect(page.getByRole("link", { name: /23\/30/ })).toBeVisible();
+});

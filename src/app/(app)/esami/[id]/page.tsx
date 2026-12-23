@@ -2,7 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { deleteExam, deleteMaterial, replanExam } from "@/app/actions";
+import { beginSimulation, deleteExam, deleteMaterial, replanExam } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
 import { MoveExam } from "@/components/exam-form";
 import { Preparer } from "@/components/preparer";
@@ -12,19 +12,21 @@ import { MakePlan, Uploader } from "@/components/uploader";
 import { aiConnection, db, exam, material, task, topic } from "@/db";
 import { missingPages, size } from "@/lib/coverage";
 import { isTopicClosed } from "@/lib/progress";
+import { SIMULATION_QUESTIONS } from "@/lib/simulation";
+import { simulationSummaryForExam } from "@/lib/simulation-db";
 import { weakSpotsForExam } from "@/lib/study";
-import { addDays, daysBetween, formatDay, formatMinutes } from "@/lib/time";
+import { addDays, daysBetween, formatDay, formatMinutes, localNow } from "@/lib/time";
 import { requireMember } from "@/lib/user";
 
 export const metadata: Metadata = { title: "Esame" };
 
 export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
   const { id } = await params;
-  const { user, today } = await requireMember();
+  const { user, profile, today } = await requireMember();
   const [e] = await db.select().from(exam).where(and(eq(exam.id, id), eq(exam.userId, user.id)));
   if (!e) notFound();
 
-  const [materials, topics, tasks, [connection], weak] = await Promise.all([
+  const [materials, topics, tasks, [connection], weak, sim] = await Promise.all([
     db
       .select({ id: material.id, name: material.name, kind: material.kind, pages: sql<number>`jsonb_array_length(${material.pages})` })
       .from(material)
@@ -42,6 +44,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
       .orderBy(asc(task.day), asc(task.sort)),
     db.select({ provider: aiConnection.provider }).from(aiConnection).where(eq(aiConnection.userId, user.id)),
     weakSpotsForExam(user.id, id),
+    simulationSummaryForExam(user.id, id),
   ]);
   const totalMistakes = weak.topics.reduce((sum, tp) => sum + tp.mistakes.length, 0);
 
@@ -223,6 +226,44 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
           </details>
         </section>
       )}
+
+      <section className="mt-12 border-t-2 border-line pt-6">
+        <h2 className="heading mb-3">Simulazione d&apos;esame</h2>
+        {sim.openSimulationId ? (
+          <ButtonLink href={`/simulazione/${sim.openSimulationId}`} kind="secondary">
+            Riprendi simulazione
+          </ButtonLink>
+        ) : sim.readyQuestionCount >= SIMULATION_QUESTIONS ? (
+          <div className="space-y-2">
+            <p className="text-soft">6 domande dagli argomenti già pronti, 45 minuti senza pausa, voto indicativo in trentesimi. Non tocca la serie.</p>
+            <ActionButton kind="secondary" action={beginSimulation.bind(null, id)}>
+              Avvia simulazione (45 min)
+            </ActionButton>
+          </div>
+        ) : (
+          <p className="text-soft">
+            Servono almeno {SIMULATION_QUESTIONS} domande pronte per avviare una simulazione (ora ne hai {sim.readyQuestionCount}). Prepara altri argomenti.
+          </p>
+        )}
+        {sim.past.length > 0 && (
+          <ul className="mt-5">
+            {sim.past.map((p) => {
+              const day = localNow(p.endedAt ?? p.startedAt, profile.timeZone).day;
+              const grade = p.grade ?? 0;
+              return (
+                <li key={p.id} className="border-t-2 border-line">
+                  <Link href={`/simulazione/${p.id}`} className="flex min-h-11 items-baseline justify-between gap-4 py-3">
+                    <span className="font-semibold">{formatDay(day, { day: "numeric", month: "long", year: "numeric" })}</span>
+                    <span className={`shrink-0 font-bold ${grade >= 18 ? "text-done" : "text-alarm"}`}>
+                      {grade >= 18 ? `${grade}/30` : `${grade}/30 — insufficiente`}
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
       <section className="mt-14 space-y-6 border-t-2 border-line pt-6">
         {topics.length > 0 && days > 0 && (

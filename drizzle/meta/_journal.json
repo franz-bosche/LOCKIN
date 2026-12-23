@@ -15,6 +15,13 @@
       "when": 1798041109841,
       "tag": "0001_broad_slayback",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798042854374,
+      "tag": "0002_bouncy_bushwacker",
+      "breakpoints": true
     }
   ]
 }

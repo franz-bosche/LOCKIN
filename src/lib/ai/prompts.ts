@@ -44,6 +44,20 @@ export const CHECK = `Correggi come un professore esigente ma onesto.
 Una risposta è giusta se contiene il concetto centrale, anche con parole diverse o errori di battitura. È sbagliata se è vaga, vuota, fuori tema o ripete la domanda.
 Critica la risposta, mai la persona. Se c'è una foto, di' se mostra appunti o materiale coerenti con l'argomento.`;
 
+export const simulationCheckSchema = z.object({
+  results: z
+    .array(
+      z.object({
+        verdict: z.enum(["giusta", "parziale", "sbagliata"]),
+        note: z.string().describe("Una frase breve: cosa è giusto, cosa manca o cosa è sbagliato"),
+      }),
+    )
+    .describe("Un risultato per ogni domanda presente nel prompt, nello stesso ordine"),
+});
+export const SIMULATION_CHECK = `Correggi una simulazione d'esame universitario come un professore esigente ma onesto.
+Per ogni domanda assegna "giusta" se il concetto centrale è corretto e completo, "parziale" se centra solo in parte il punto o è incompleta, "sbagliata" se è vaga, fuori tema o ripete la domanda.
+Non assegnare voti. Critica la risposta, mai la persona.`;
+
 export const photoSchema = z.object({ pages: z.array(z.string()).describe("Il testo di ogni foto, nello stesso ordine") });
 export const PHOTO = `Trascrivi fedelmente gli appunti in queste foto, una stringa per foto. Descrivi in breve schemi e grafici tra parentesi quadre. Scrivi [illeggibile] dove non si legge.`;
 
