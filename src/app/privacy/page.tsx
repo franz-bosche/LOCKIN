@@ -28,7 +28,7 @@ export default function Privacy() {
           Materiali, risposte e foto vanno al servizio AI che colleghi tu, con le sue regole. Alcuni modelli gratuiti possono usare quello che ricevono per addestrarsi: non caricare dati riservati o di altre persone. Il sito e il database
           girano su Vercel e Neon, le email partono da Resend.
         </p>
-        <p>Niente pubblicità, niente vendita di dati, niente statistiche di terzi.</p>
+        <p>Niente pubblicità, niente vendita di dati, niente statistiche di terzi. Per capire se il sito funziona guardiamo solo numeri complessivi, come quante persone hanno studiato oggi.</p>
         <h2>Come cancelli tutto</h2>
         <p>Da Impostazioni, Elimina il mio account. La cancellazione è immediata.</p>
         <h2>A chi scrivere</h2>
