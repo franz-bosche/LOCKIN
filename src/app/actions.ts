@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -130,6 +130,8 @@ export async function disconnectAi(): Promise<Result> {
 
 // --- Esami ---
 
+/** Il database è gratuito e condiviso: nessuno deve poterlo riempire da solo. */
+const MAX_EXAMS = 30;
 const examSchema = z.object({ name: z.string().trim().min(1, "Scrivi il nome dell'esame.").max(100), date: day });
 
 export async function createExam(input: { name: string; date: string }): Promise<Result> {
@@ -139,8 +141,13 @@ export async function createExam(input: { name: string; date: string }): Promise
     const data = examSchema.parse(input);
     if (data.date <= m.today) throw new UserError("L'esame deve essere almeno domani.");
     if (data.date > addDays(m.today, 730)) throw new UserError("La data è troppo lontana.");
-    const [e] = await db.insert(exam).values({ userId: m.userId, ...data }).returning({ id: exam.id });
-    id = e!.id;
+    id = await db.transaction(async (tx) => {
+      await tx.select({ userId: profile.userId }).from(profile).where(eq(profile.userId, m.userId)).for("update");
+      const [have] = await tx.select({ n: count() }).from(exam).where(eq(exam.userId, m.userId));
+      if (have!.n >= MAX_EXAMS) throw new UserError(`Hai già ${MAX_EXAMS} esami. Elimina quelli che non ti servono più.`);
+      const [e] = await tx.insert(exam).values({ userId: m.userId, ...data }).returning({ id: exam.id });
+      return e!.id;
+    });
   });
   if (r.error) return r;
   redirect(`/esami/${id}`);
