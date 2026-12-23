@@ -9,6 +9,7 @@ const env = {
   LOCKIN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
   GOOGLE_CLIENT_ID: "client-di-prova",
   GOOGLE_CLIENT_SECRET: "segreto-di-prova",
+  OWNER_EMAIL: "capo@example.com",
   LOCKIN_FAKE_AI: "1",
   LOCKIN_MAIL_DIR: ".dev/mail-test",
 };

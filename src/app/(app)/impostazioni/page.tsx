@@ -11,6 +11,7 @@ import { ButtonLink, Page } from "@/components/ui";
 import { aiConnection, aiUsage, db, pause } from "@/db";
 import { PROVIDERS } from "@/lib/ai/providers";
 import { emailEnabled } from "@/lib/env";
+import { isOwner } from "@/lib/owner";
 import { formatDay, localNow } from "@/lib/time";
 import { requireMember } from "@/lib/user";
 
@@ -78,6 +79,11 @@ export default async function Settings() {
       </Section>
       <Section title="Account">
         <p>{user.email}</p>
+        {isOwner(user) && (
+          <ButtonLink href="/gestione" kind="secondary">
+            Gestione del sito
+          </ButtonLink>
+        )}
         <ActionButton kind="secondary" action={signOut}>
           Esci
         </ActionButton>
