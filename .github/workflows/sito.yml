@@ -1,0 +1,36 @@
+name: Sito vero
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: ["live/**", "playwright.live.config.ts", ".github/workflows/sito.yml"]
+permissions:
+  contents: read
+env:
+  LIVE_URL: https://lock-in-seven-zeta.vercel.app
+jobs:
+  sito:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Aspetta che questa versione sia online
+        if: github.event_name == 'push'
+        run: |
+          for i in $(seq 1 60); do
+            online=$(curl -sI "$LIVE_URL/" | tr -d '\r' | awk 'tolower($1)=="x-lockin-version:"{print $2}')
+            [ "$online" = "$GITHUB_SHA" ] && exit 0
+            sleep 10
+          done
+          echo "::error::Dopo 10 minuti è online ancora: ${online:-sconosciuta}"
+          exit 1
+      - run: npx playwright test --config playwright.live.config.ts
