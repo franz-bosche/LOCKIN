@@ -70,6 +70,18 @@ function reply(prompt: string) {
       ].map((question) => ({ question, answer: "Risposta attesa di esempio." })),
     });
   }
+  if (prompt.includes("Correggi una simulazione d'esame")) {
+    const given = [...prompt.matchAll(/<risposta_\d+>(.*?)<\/risposta_\d+>/g)].map((m) => m[1]!);
+    return JSON.stringify({
+      results: given.map((g) =>
+        /giusto/i.test(g)
+          ? { verdict: "giusta", note: "Risposta chiara e completa." }
+          : /parziale/i.test(g)
+            ? { verdict: "parziale", note: "Manca un dettaglio importante." }
+            : { verdict: "sbagliata", note: "Risposta incompleta o fuori tema." },
+      ),
+    });
+  }
   if (prompt.includes("Correggi come un professore")) {
     const given = [...prompt.matchAll(/<risposta_\d>(.*?)<\/risposta_\d>/g)].map((m) => m[1]!);
     return JSON.stringify({

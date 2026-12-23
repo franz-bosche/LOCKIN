@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   date,
@@ -268,4 +269,32 @@ export const notification = pgTable(
   "notification",
   { id: id(), userId: userId(), key: text("key").notNull(), sentAt: at("sent_at").notNull().defaultNow() },
   (t) => [uniqueIndex("notification_once_idx").on(t.userId, t.key)],
+);
+
+export type SimulationQuestion = { topicId: string; topicTitle: string; question: string; answer: string };
+export type SimulationJudgment = "giusta" | "parziale" | "sbagliata";
+export type SimulationCheck = SimulationQuestion & { given: string; verdict: SimulationJudgment; note: string };
+
+export const examSimulation = pgTable(
+  "exam_simulation",
+  {
+    id: id(),
+    userId: userId(),
+    examId: text("exam_id")
+      .notNull()
+      .references(() => exam.id, { onDelete: "cascade" }),
+    status: text("status").$type<"attiva" | "consegnata" | "valutata">().notNull().default("attiva"),
+    questions: jsonb("questions").$type<SimulationQuestion[]>().notNull(),
+    answers: jsonb("answers").$type<string[]>().notNull(),
+    answersRev: integer("answers_rev").notNull().default(0),
+    checks: jsonb("checks").$type<SimulationCheck[]>(),
+    grade: integer("grade"),
+    startedAt: at("started_at").notNull().defaultNow(),
+    gradingAt: at("grading_at"),
+    endedAt: at("ended_at"),
+  },
+  (t) => [
+    index("exam_simulation_user_exam_idx").on(t.userId, t.examId, t.startedAt),
+    uniqueIndex("exam_simulation_one_open_idx").on(t.examId).where(sql`${t.status} != 'valutata'`),
+  ],
 );

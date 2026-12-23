@@ -14,6 +14,7 @@ import { isProvider } from "@/lib/ai/providers";
 import { auth } from "@/lib/auth";
 import { UserError } from "@/lib/errors";
 import { isPushEndpoint, pushTo } from "@/lib/notify/push";
+import { startSimulation } from "@/lib/simulation-db";
 import { EARLY_CARRIED } from "@/lib/streak";
 import { finishTimer, NOT_STARTED, ownExam, replan, setRunning, setTopicKnown, startSession, type Member } from "@/lib/study";
 import { addDays, isDay, isValidTimeZone, localNow } from "@/lib/time";
@@ -222,6 +223,16 @@ export async function beginSession(taskId: string): Promise<Result> {
   });
   if (r.error) return r;
   redirect(`/sessione/${id}`);
+}
+
+export async function beginSimulation(examId: string): Promise<Result> {
+  const m = await member();
+  let id = "";
+  const r = await attempt(async () => {
+    id = await startSimulation(m.userId, examId);
+  });
+  if (r.error) return r;
+  redirect(`/simulazione/${id}`);
 }
 
 export async function startAhead(): Promise<Result> {

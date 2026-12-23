@@ -454,3 +454,77 @@ test("scarica il calendario .ics del piano dall'esame", async ({ page }) => {
   const localHHMM = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(startUtc);
   expect(localHHMM).toBe("23:59");
 });
+
+test("simulazione d'esame: avvia, il timer continua dopo reload, consegna, voto e correzioni", async ({ page }) => {
+  await withPlan(page, "tredici@example.com");
+  const examUrl = page.url();
+  // Si sblocca solo dopo una verifica superata: le domande sono le stesse.
+  await expect(page.getByText("Si sblocca quando superi la verifica")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Avvia simulazione (45 min)" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Oggi", exact: true }).click();
+  await page.getByRole("button", { name: "Inizia", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Riassunto" })).toBeVisible();
+  await skipTimer("tredici@example.com");
+  await page.reload();
+  await page.getByRole("button", { name: "Ho finito, interrogami" }).click();
+  await answer(page, "giusto, perché dimezza ogni volta");
+  await expect(page.getByRole("heading", { name: "Chiusa" })).toBeVisible();
+  await page.goto(examUrl);
+  await expect(page.getByRole("button", { name: "Avvia simulazione (45 min)" })).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Avvia simulazione (45 min)" }).click();
+  await expect(page).toHaveURL(/\/simulazione\//);
+  await expect(page.getByRole("timer")).toBeVisible();
+
+  // Simula 5 minuti trascorsi sul server e ricarica: il timer non riparte da 45:00.
+  await sql("update exam_simulation set started_at = now() - interval '5 minutes' where user_id = (select id from \"user\" where email = 'tredici@example.com')");
+  await page.reload();
+  const timerText = (await page.getByRole("timer").textContent())!.trim();
+  expect(timerText).toMatch(/^39:|^40:00$/);
+
+  const boxes = await page.getByRole("textbox").all();
+  expect(boxes).toHaveLength(6);
+  await boxes[0]!.fill("giusto 1");
+  await boxes[1]!.fill("giusto 2");
+  await boxes[2]!.fill("giusto 3");
+  await boxes[3]!.fill("giusto 4");
+  await boxes[4]!.fill("parziale 5");
+  await boxes[5]!.fill("sbagliata 6");
+
+  await page.getByRole("button", { name: "Consegna simulazione" }).click();
+  await expect(page.getByRole("heading", { name: "23/30" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Il voto è indicativo")).toBeVisible();
+  await expect(page.getByText("Giusta").first()).toBeVisible();
+  await expect(page.getByText("Parziale").first()).toBeVisible();
+  await expect(page.getByText("Sbagliata").first()).toBeVisible();
+  await expect(page.locator('a[href^="/argomento/"]').first()).toBeVisible();
+
+  // Sulla pagina dell'esame compare la simulazione passata con il voto.
+  await page.goto(examUrl);
+  await expect(page.getByRole("link", { name: /23\/30/ })).toBeVisible();
+
+  // Seconda simulazione: cade la rete su salvataggio e consegna, poi si riprova senza perdere le risposte scritte.
+  await page.getByRole("button", { name: "Avvia simulazione (45 min)" }).click();
+  await expect(page).toHaveURL(/\/simulazione\//);
+  await expect(page.getByRole("timer")).toBeVisible();
+
+  await page.route("**/api/simulazione/salva", (route) => route.abort());
+  let failedOnce = false;
+  await page.route("**/api/ai/simulazione", (route) => {
+    if (!failedOnce) {
+      failedOnce = true;
+      return route.abort();
+    }
+    return route.continue();
+  });
+
+  const retryBoxes = await page.getByRole("textbox").all();
+  expect(retryBoxes).toHaveLength(6);
+  for (const box of retryBoxes) await box.fill("giusto");
+  await page.getByRole("button", { name: "Consegna simulazione" }).click();
+  await expect(page.getByText("Le risposte restano in questa pagina: riprova la correzione.")).toBeVisible();
+
+  await page.unroute("**/api/simulazione/salva");
+  await page.unroute("**/api/ai/simulazione");
+  await page.getByRole("button", { name: "Riprova la correzione" }).click();
+  await expect(page.getByRole("heading", { name: "30/30" })).toBeVisible({ timeout: 15_000 });
+});
