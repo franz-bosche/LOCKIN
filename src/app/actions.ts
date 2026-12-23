@@ -153,6 +153,7 @@ export async function moveExam(examId: string, date: string): Promise<Result> {
     await ownExam(m.userId, examId);
     const next = day.parse(date);
     if (next <= m.today) throw new UserError("L'esame deve essere almeno domani.");
+    if (next > addDays(m.today, 730)) throw new UserError("La data è troppo lontana.");
     await db.update(exam).set({ date: next }).where(eq(exam.id, examId));
     await replan(m, examId);
     revalidatePath("/", "layout");
@@ -235,7 +236,7 @@ export async function reviewCard(cardId: string, grade: "again" | "hard" | "good
     const raw = c.state as Card;
     const state: Card = { ...raw, due: new Date(raw.due), last_review: raw.last_review ? new Date(raw.last_review) : undefined };
     const next = fsrs().next(state, new Date(), rating).card;
-    await db.update(flashcard).set({ state: next, due: next.due }).where(eq(flashcard.id, cardId));
+    await db.update(flashcard).set({ state: next, due: next.due }).where(and(eq(flashcard.id, cardId), eq(flashcard.due, c.due)));
   });
 }
 

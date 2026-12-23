@@ -28,7 +28,7 @@ const deliver: Deliver = async (row, r, day) => {
 async function remind(row: Row, now: Date, send: Deliver) {
   const { userId, timeZone } = row.profile;
   const { day, minutes } = localNow(now, timeZone);
-  const p = (await closeUserDays(userId, day)) ?? row.profile;
+  const p = row.profile.openFrom < day ? ((await closeUserDays(userId, day)) ?? row.profile) : row.profile;
 
   const [tasks, pauses, sessions, yesterday, exams] = await Promise.all([
     tasksForToday(userId, day),
