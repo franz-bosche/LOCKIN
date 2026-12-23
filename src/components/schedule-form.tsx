@@ -31,7 +31,7 @@ export function ScheduleForm({ initial, mode }: { initial: { mainTime: string; w
       </Field>
       <fieldset>
         <legend className="mb-1 font-semibold">Quanto puoi studiare ogni giorno?</legend>
-        <p className="mb-4 text-base text-soft">Metti ore vere. Se menti qui, il piano è finto.</p>
+        <p className="mb-4 text-base text-soft">È il totale della giornata: se hai più esami, le divido io. Metti ore vere, se menti qui il piano è finto.</p>
         <ul className="space-y-1">
           {DAYS.map((d, i) => (
             <li key={d}>

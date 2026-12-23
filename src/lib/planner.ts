@@ -95,7 +95,7 @@ function studyChunks(topics: PlanTopic[], days: number): Chunk[] {
   });
 }
 
-const reviewMinutes = (t: PlanTopic) => Math.max(15, round5(t.minutes / 3));
+export const reviewMinutes = (t: Pick<PlanTopic, "minutes">) => Math.max(15, round5(t.minutes / 3));
 
 /**
  * Lo studio va nei primi giorni che bastano a contenerlo: più ore ci sono, prima finisce.

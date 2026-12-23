@@ -14,7 +14,7 @@ import { missingPages, size } from "@/lib/coverage";
 import { isTopicClosed } from "@/lib/progress";
 import { SIMULATION_QUESTIONS } from "@/lib/simulation";
 import { simulationSummaryForExam } from "@/lib/simulation-db";
-import { weakSpotsForExam } from "@/lib/study";
+import { studyOverview, weakSpotsForExam } from "@/lib/study";
 import { addDays, daysBetween, formatDay, formatMinutes, localNow } from "@/lib/time";
 import { requireMember } from "@/lib/user";
 
@@ -26,7 +26,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
   const [e] = await db.select().from(exam).where(and(eq(exam.id, id), eq(exam.userId, user.id)));
   if (!e) notFound();
 
-  const [materials, topics, tasks, [connection], weak, sim] = await Promise.all([
+  const [materials, topics, tasks, [connection], weak, sim, overview] = await Promise.all([
     db
       .select({ id: material.id, name: material.name, kind: material.kind, pages: sql<number>`jsonb_array_length(${material.pages})` })
       .from(material)
@@ -45,6 +45,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
     db.select({ provider: aiConnection.provider }).from(aiConnection).where(eq(aiConnection.userId, user.id)),
     weakSpotsForExam(user.id, id),
     simulationSummaryForExam(user.id, id),
+    studyOverview({ userId: user.id, today, weekly: profile.weekly }),
   ]);
   const totalMistakes = weak.topics.reduce((sum, tp) => sum + tp.mistakes.length, 0);
 
@@ -60,6 +61,10 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
   const visible = tasks.filter((x) => x.status !== "perso" && x.day >= today);
   const hasExportable = visible.some((x) => x.status === "da_fare" || x.status === "sospeso");
   const lastStudy = visible.filter((x) => x.kind === "studio" && x.status !== "fatto").at(-1)?.day;
+  // Con un esame solo non c'è niente da dividere né da riservare.
+  const sharedIds = new Set(overview.days.filter((d) => d.day > today && d.parts.some((p) => p.examId === id)).flatMap((d) => d.parts.map((p) => p.examId)));
+  const sharedWith = overview.exams.filter((x) => x.id !== id && sharedIds.has(x.id)).map((x) => x.name);
+  const focusFrom = overview.exams.length > 1 ? overview.exams.find((x) => x.id === id)?.focusFrom : null;
   const agenda = [...new Set(visible.map((x) => x.day))].map((day) => ({ day, items: visible.filter((x) => x.day === day) }));
   // Solo dei materiali già nel piano: quelli nuovi hanno il loro bottone.
   const left = materials
@@ -207,6 +212,8 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
             {rows.filter((t) => t.done).length} di {rows.length} {rows.length === 1 ? "argomento chiuso" : "argomenti chiusi"}
             {knownCount > 0 ? `, ${knownCount} ${knownCount === 1 ? "lo sai già" : "li sai già"}` : ""}.
             {lastStudy && ` Finisci di studiare ${formatDay(lastStudy)}, poi solo ripassi.`}
+            {sharedWith.length > 0 && ` Le ore di ogni giorno sono divise con ${new Intl.ListFormat("it").format(sharedWith)}.`}
+            {focusFrom && focusFrom > today && ` Da ${formatDay(focusFrom)} lavori solo a questo esame.`}
           </p>
           {e.missingMinutes >= 30 && days > 0 && (
             <div className="mb-5">

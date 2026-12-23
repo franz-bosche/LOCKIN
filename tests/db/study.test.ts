@@ -107,7 +107,7 @@ describe("copertura e giorni", () => {
     const tasks = await db.select().from(task);
     const days = (id: string) => new Set(tasks.filter((t) => t.examId === id && t.day > today).map((t) => t.day)).size;
     expect(days(e!.id)).toBe(15);
-    expect(days(examId)).toBe(19);
+    expect(days(examId)).toBe(16); // 19 meno i 3 giorni riservati a Fisica
     const minutes = new Map<string, number>();
     for (const t of tasks) minutes.set(t.day, (minutes.get(t.day) ?? 0) + t.minutes);
     expect(Math.max(...minutes.values())).toBeLessThanOrEqual(130);

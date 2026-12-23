@@ -552,3 +552,22 @@ test("più ore al giorno anticipano la fine dello studio e il ricalcolo lo dice"
   await expect(page.getByText(/Il piano era già aggiornato\. Finisci di studiare/)).toBeVisible();
   await shot(page, "25-piu-ore");
 });
+
+test("con due esami la pagina dice con chi si dividono le ore", async ({ page }) => {
+  await withPlan(page, "quindici@example.com");
+  const first = page.url();
+  await expect(page.getByText(/Le ore di ogni giorno sono divise/)).toHaveCount(0);
+
+  await page.goto("/esami/nuovo");
+  await page.getByLabel("Che esame è?").fill("Fisica");
+  await page.getByLabel(/Quando lo dai/).fill(new Date(Date.now() + 25 * 86_400_000).toISOString().slice(0, 10));
+  await page.getByRole("button", { name: "Aggiungi e carica" }).click();
+  await page.getByLabel("Materiali", { exact: true }).setInputFiles(await pdf(page));
+  await expect(page.getByText("5 pagine")).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Crea il piano" }).click();
+  await expect(page.getByRole("heading", { name: "Il piano" })).toBeVisible();
+
+  await page.goto(first);
+  await expect(page.getByText(/Le ore di ogni giorno sono divise con Fisica\. Da .+ lavori solo a questo esame\./)).toBeVisible();
+  await shot(page, "26-due-esami");
+});
