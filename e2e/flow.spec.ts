@@ -36,13 +36,14 @@ async function pdf(page: Page) {
 }
 
 /** Dall'accesso al piano pronto. Il PDF è vero e viene letto nel browser. */
-async function withPlan(page: Page, email: string, key = "sk-buona-1234") {
+async function withPlan(page: Page, email: string, key = "sk-buona-1234", daily?: string) {
   await login(page, email);
   await expect(page).toHaveURL(/benvenuto/);
   await shot(page, "02-orari");
   // Orario a fine giornata: così il test non dipende dall'ora in cui gira.
   await page.getByLabel(/A che ora inizi/).fill("23:59");
   await page.getByRole("slider").last().fill("120");
+  if (daily) for (const day of await page.getByRole("slider").all()) await day.fill(daily);
   await page.getByLabel("Ho almeno 18 anni").check();
   await page.getByRole("button", { name: "Continua" }).click();
 
@@ -298,7 +299,7 @@ test("la pagina dei dati dice a chi scrivere", async ({ page }) => {
 });
 
 test("studiare in anticipo e non finire non fa perdere la serie", async ({ page }) => {
-  await withPlan(page, "otto@example.com");
+  await withPlan(page, "otto@example.com", undefined, "30"); // mezz'ora: un solo impegno al giorno
   await page.getByRole("link", { name: "Oggi", exact: true }).click();
   await page.getByRole("button", { name: "Inizia", exact: true }).click();
   await expect(page.getByRole("tab", { name: "Riassunto" })).toBeVisible();
@@ -531,4 +532,23 @@ test("simulazione d'esame: avvia, il timer continua dopo reload, consegna, voto 
   await page.unroute("**/api/ai/simulazione");
   await page.getByRole("button", { name: "Riprova la correzione" }).click();
   await expect(page.getByRole("heading", { name: "30/30" })).toBeVisible({ timeout: 15_000 });
+});
+
+test("più ore al giorno anticipano la fine dello studio e il ricalcolo lo dice", async ({ page }) => {
+  await withPlan(page, "quattordici@example.com");
+  const examUrl = page.url();
+  const end = page.getByText(/Finisci di studiare .+, poi solo ripassi/);
+  const before = await end.textContent();
+
+  await page.goto("/impostazioni");
+  for (const day of await page.getByRole("slider").all()) await day.fill("480");
+  await page.getByRole("button", { name: "Salva gli orari" }).click();
+  await expect(page.getByText("Orari salvati e piano ricalcolato.")).toBeVisible();
+
+  await page.goto(examUrl);
+  await expect(end).toBeVisible();
+  expect(await end.textContent()).not.toBe(before);
+  await page.getByRole("button", { name: "Ricalcola il piano" }).click();
+  await expect(page.getByText(/Il piano era già aggiornato\. Finisci di studiare/)).toBeVisible();
+  await shot(page, "25-piu-ore");
 });

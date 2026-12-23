@@ -215,8 +215,9 @@ async function replanIn(tx: Tx, m: Member, examId: string, share: (day: Day) => 
     kept.push(t);
     keptMinutes += t.minutes;
   }
-  // Oggi è già pieno se c'erano impegni o se la giornata sta per finire.
-  const hasToday = kept.length > 0 || done.some((t) => t.day === m.today);
+  // Oggi è già pieno se c'erano impegni o se la giornata sta per finire. Vale anche per quelli degli altri esami,
+  // tranne al primo piano: aumentare le ore non deve aggiungere lavoro oggi e far perdere la serie.
+  const hasToday = kept.length > 0 || done.some((t) => t.day === m.today) || (tasks.length > 0 && others!.minutes > 0);
   const leftToday = Math.max(0, 23 * 60 - m.minutes);
   load[m.today] = (load[m.today] ?? 0) + (hasToday ? todayCapacity : Math.max(0, todayCapacity - leftToday));
 
