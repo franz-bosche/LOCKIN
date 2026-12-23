@@ -2,6 +2,7 @@ import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionButton } from "@/components/action-button";
+import { GymCard } from "@/components/gym-card";
 import { Overview } from "@/components/overview";
 import { Preparer } from "@/components/preparer";
 import { SkipAnswer } from "@/components/skip-answer";
@@ -9,6 +10,7 @@ import { StartButton } from "@/components/start-button";
 import { ButtonLink, DaysLeft, Page } from "@/components/ui";
 import { endPause, startAhead } from "@/app/actions";
 import { aiConnection, db, dayLog, pause } from "@/db";
+import { loadArea } from "@/lib/areas-db";
 import { isEarly } from "@/lib/streak";
 import { dueCardCount, nextTask, startedToday, studyOverview, tasksForToday, upcomingExams, type TodayTask } from "@/lib/study";
 import { addDays, daysBetween, formatDay, formatMinutes, parseTime } from "@/lib/time";
@@ -27,9 +29,21 @@ function detail(t: TodayTask) {
   return t.carried > 0 ? `${base}. Recupero, rimandato ${t.carried === 1 ? "una volta" : `${t.carried} volte`}` : base;
 }
 
+function Paused({ to }: { to: string }) {
+  return (
+    <section className="mt-8 border-l-4 border-done pl-4">
+      <h2 className="heading">In pausa fino a {formatDay(to)}</h2>
+      <p className="my-3 text-soft">Gli impegni si spostano da soli e la serie resta dov&apos;è.</p>
+      <ActionButton action={endPause} kind="secondary">
+        Riprendi oggi
+      </ActionButton>
+    </section>
+  );
+}
+
 export default async function Today() {
   const { user, profile, today, minutes } = await requireMember();
-  const [exams, tasks, cards, [connection], [skip], [paused], started] = await Promise.all([
+  const [exams, tasks, cards, [connection], [skip], [paused], started, gym] = await Promise.all([
     upcomingExams(user.id, today),
     tasksForToday(user.id, today),
     dueCardCount(user.id),
@@ -42,6 +56,7 @@ export default async function Today() {
       .limit(1),
     db.select().from(pause).where(and(eq(pause.userId, user.id), lte(pause.from, today), gte(pause.to, today))),
     startedToday(user.id, today, profile.timeZone),
+    loadArea(user.id, "palestra", today),
   ]);
 
   if (skip && !paused) {
@@ -54,6 +69,34 @@ export default async function Today() {
   }
 
   const exam = exams[0];
+  if (!exam && (gym || !profile.study))
+    return (
+      <Page>
+        <h1 className="title">Oggi</h1>
+        <p className="mt-1 text-soft first-letter:uppercase">{formatDay(today)}</p>
+        {paused && <Paused to={paused.to} />}
+        {gym ? (
+          <GymCard gym={gym} today={today} paused={Boolean(paused)} main />
+        ) : (
+          <section className="mt-10">
+            <p className="mb-5">Non stai tenendo sotto controllo niente. Da dove riparti?</p>
+            <ButtonLink href="/palestra">Aggiungi la palestra</ButtonLink>
+            <ButtonLink href="/impostazioni" kind="plain" className="mt-4">
+              Aggiungi lo studio
+            </ButtonLink>
+          </section>
+        )}
+        {profile.study && (
+          <section className="mt-12 border-t-2 border-line pt-8">
+            <h2 className="heading">Nessun esame in programma</h2>
+            <p className="mt-2 mb-5 text-soft">Dimmi cosa devi dare e quando.</p>
+            <ButtonLink href="/esami/nuovo" kind="secondary">
+              Aggiungi un esame
+            </ButtonLink>
+          </section>
+        )}
+      </Page>
+    );
   if (!exam)
     return (
       <Page>
@@ -96,15 +139,7 @@ export default async function Today() {
         </Link>
       </p>
 
-      {paused && (
-        <section className="mt-8 border-l-4 border-done pl-4">
-          <h2 className="heading">In pausa fino a {formatDay(paused.to)}</h2>
-          <p className="my-3 text-soft">Gli impegni si spostano da soli e la serie resta dov&apos;è.</p>
-          <ActionButton action={endPause} kind="secondary">
-            Riprendi oggi
-          </ActionButton>
-        </section>
-      )}
+      {paused && <Paused to={paused.to} />}
 
       {!connection && (
         <section className="mt-8 border-l-4 border-alarm pl-4">
@@ -140,6 +175,8 @@ export default async function Today() {
           )}
         </section>
       ) : null}
+
+      {gym && <GymCard gym={gym} today={today} paused={Boolean(paused)} />}
 
       {!paused && overview && overview.exams.length >= 2 && <Overview overview={overview} today={today} />}
 

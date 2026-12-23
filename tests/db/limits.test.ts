@@ -10,7 +10,7 @@ let current = "";
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/lib/user", () => {
-  const found = async () => ({ user: { id: current }, profile: { weekly }, today, minutes: 540 });
+  const found = async () => ({ user: { id: current }, profile: { study: true, weekly }, today, minutes: 540 });
   return { requireUser: vi.fn(), requireMember: found, findMember: found, getUser: async () => ({ id: current }) };
 });
 

@@ -104,6 +104,8 @@ export const profile = pgTable("profile", {
   best: integer("best").notNull().default(0),
   /** Primo giorno non ancora chiuso. */
   openFrom: day("open_from").notNull(),
+  /** Falso per chi usa Lock In solo per altro: niente esami, niente ore di studio. */
+  study: boolean("study").notNull().default(true),
   emailReminders: boolean("email_reminders").notNull().default(true),
   createdAt: createdAt(),
 });
@@ -251,6 +253,44 @@ export const dayLog = pgTable(
     reason: text("reason").$type<"voglia" | "tempo" | "difficile" | "male">(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
+);
+
+/** Gli ambiti oltre allo studio, ognuno con i suoi giorni fissi e la sua serie. */
+export type AreaKind = "palestra";
+
+export const area = pgTable(
+  "area",
+  {
+    userId: userId(),
+    kind: text("kind").$type<AreaKind>().notNull(),
+    /** Giorni fissi, 0 = lunedì. */
+    days: jsonb("days").$type<number[]>().notNull(),
+    time: text("time").notNull(),
+    minutes: integer("minutes").notNull(),
+    streak: integer("streak").notNull().default(0),
+    best: integer("best").notNull().default(0),
+    openFrom: day("open_from").notNull(),
+    recoverOn: day("recover_on"),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.kind] })],
+);
+
+export const activity = pgTable(
+  "activity",
+  {
+    id: id(),
+    userId: userId(),
+    kind: text("kind").$type<AreaKind>().notNull(),
+    day: day("day").notNull(),
+    minutes: integer("minutes").notNull(),
+    status: text("status").$type<"attiva" | "fatto" | "saltato">().notNull().default("attiva"),
+    startedAt: at("started_at").notNull().defaultNow(),
+    seconds: integer("seconds").notNull().default(0),
+    runningSince: at("running_since"),
+    endedAt: at("ended_at"),
+  },
+  (t) => [uniqueIndex("activity_once_idx").on(t.userId, t.kind, t.day)],
 );
 
 export const pushSubscription = pgTable(

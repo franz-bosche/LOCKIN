@@ -8,7 +8,7 @@ import { Install, Notifications } from "@/components/notifications";
 import { ScheduleForm } from "@/components/schedule-form";
 import { DeleteAccount, EmailToggle, ModelForm, PauseForm } from "@/components/settings";
 import { ButtonLink, Page } from "@/components/ui";
-import { aiConnection, aiUsage, db, pause } from "@/db";
+import { aiConnection, aiUsage, area, db, pause } from "@/db";
 import { PROVIDERS } from "@/lib/ai/providers";
 import { emailEnabled } from "@/lib/env";
 import { isOwner } from "@/lib/owner";
@@ -28,10 +28,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export default async function Settings() {
   const { user, profile, today } = await requireMember();
-  const [[ai], [usage], [paused]] = await Promise.all([
+  const [[ai], [usage], [paused], [gym]] = await Promise.all([
     db.select().from(aiConnection).where(eq(aiConnection.userId, user.id)),
     db.select().from(aiUsage).where(and(eq(aiUsage.userId, user.id), eq(aiUsage.day, localNow(new Date(), "UTC").day))),
     db.select().from(pause).where(and(eq(pause.userId, user.id), lte(pause.from, today), gte(pause.to, today))),
+    db.select().from(area).where(and(eq(area.userId, user.id), eq(area.kind, "palestra"))),
   ]);
 
   return (
@@ -56,8 +57,27 @@ export default async function Settings() {
           <ButtonLink href="/collega">Collega la tua AI</ButtonLink>
         )}
       </Section>
-      <Section title="Orari">
-        <ScheduleForm mode="modifica" initial={{ mainTime: profile.mainTime, weekly: profile.weekly }} />
+      <Section title="Palestra">
+        {gym ? (
+          <>
+            <p>
+              {gym.days.length === 1 ? "Un allenamento" : `${gym.days.length} allenamenti`} a settimana, alle {gym.time}.
+            </p>
+            <ButtonLink href="/palestra" kind="secondary">
+              Cambia giorni e orario
+            </ButtonLink>
+          </>
+        ) : (
+          <>
+            <p className="max-w-[50ch]">Giorni fissi e una serie tutta sua, separata dallo studio.</p>
+            <ButtonLink href="/palestra" kind="secondary">
+              Aggiungi la palestra
+            </ButtonLink>
+          </>
+        )}
+      </Section>
+      <Section title={profile.study ? "Orari di studio" : "Aggiungi lo studio"}>
+        <ScheduleForm mode="modifica" initial={{ mainTime: profile.mainTime, weekly: profile.study ? profile.weekly : [120, 120, 120, 120, 120, 180, 0] }} />
       </Section>
       <Section title="Pausa">
         {paused ? (

@@ -618,3 +618,87 @@ test("con due esami la pagina dice con chi si dividono le ore", async ({ page })
   await expect(page.getByText(/Le ore di ogni giorno sono divise con Fisica\. Da .+ lavori solo a questo esame\./)).toBeVisible();
   await shot(page, "26-due-esami");
 });
+
+test("palestra senza studio: si sceglie all'ingresso, si allena, e un salto slitta al primo giorno libero", async ({ page }) => {
+  const email = "palestra@example.com";
+  const user = `(select id from "user" where email = '${email}')`;
+  await login(page, email);
+  await page.getByLabel(/^Studio/).uncheck();
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await page.getByLabel("Ho almeno 18 anni").check();
+  await page.getByRole("button", { name: "Continua" }).click();
+  await expect(page.getByText("Scegli almeno una cosa")).toBeVisible();
+  await page.getByLabel(/^Palestra/).check();
+  await shot(page, "31-ingresso-ambiti");
+  await page.getByRole("button", { name: "Continua" }).click();
+
+  // Tutti i giorni tranne domani: oggi tocca, domani è il primo giorno libero.
+  await expect(page.getByRole("heading", { name: "Palestra", exact: true })).toBeVisible();
+  const names = ["Domenica", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato"];
+  const { rows } = await sql("select extract(dow from (now() at time zone time_zone))::int as dow from profile where user_id = " + user);
+  const rest = names[(rows[0].dow + 1) % 7]!;
+  for (const n of names) await page.getByLabel(n).setChecked(n !== rest);
+  await page.getByLabel("A che ora?").fill("23:59");
+  await shot(page, "32-palestra");
+  await page.getByRole("button", { name: "Comincia" }).click();
+
+  const card = page.getByRole("region", { name: "Palestra" });
+  await expect(card.getByText("Alle 23:59, 1 h.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Esami" })).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await shot(page, "33-oggi-palestra");
+
+  await card.getByRole("button", { name: "Inizia l'allenamento" }).click();
+  const finish = page.getByRole("button", { name: "Ho finito" });
+  await expect(finish).toBeDisabled();
+  await shot(page, "34-allenamento");
+  await sql(`update activity set running_since = now() - interval '1 hour' where user_id = ${user}`);
+  await page.reload();
+  await finish.click();
+  await expect(page.getByRole("heading", { name: "Fatto" })).toBeVisible();
+  await page.getByRole("link", { name: "Torna a oggi" }).click();
+  await expect(card.getByText("Serie di 1 allenamento.")).toBeVisible();
+
+  // Come se l'allenamento di ieri non fosse mai stato fatto e oggi fosse il giorno libero.
+  await sql(`delete from activity where user_id = ${user}`);
+  await sql(`update area set streak = 5, best = 5, open_from = open_from - 1,
+    days = (select jsonb_agg((d::int + 6) % 7) from jsonb_array_elements_text(days) d) where user_id = ${user}`);
+  await page.reload();
+  await expect(card.getByText(/Recupero di quello saltato/)).toBeVisible();
+  await expect(card.getByText("Serie a zero. Record 5.")).toBeVisible();
+
+  // Lo studio si aggiunge dopo, da Impostazioni.
+  await page.goto("/esami/nuovo");
+  await expect(page).toHaveURL(/impostazioni/);
+  await page.getByRole("button", { name: "Salva gli orari" }).click();
+  await expect(page.getByRole("link", { name: "Esami" })).toBeVisible();
+});
+
+test("studio e palestra insieme: due cose in Oggi e un timer alla volta", async ({ page }) => {
+  const email = "insieme@example.com";
+  const user = `(select id from "user" where email = '${email}')`;
+  await withPlan(page, email);
+  await page.goto("/impostazioni");
+  await page.getByRole("link", { name: "Aggiungi la palestra" }).click();
+  await expect(page).toHaveURL(/palestra/);
+  for (const n of ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato"]) await page.getByLabel(n).check();
+  await page.getByLabel("Domenica").uncheck();
+  await page.getByLabel("A che ora?").fill("23:58");
+  await page.getByRole("button", { name: "Comincia" }).click();
+  await expect(page).toHaveURL(/oggi/);
+  await expect(page.getByText("Sessione principale, alle 23:59")).toBeVisible();
+  const card = page.getByRole("region", { name: "Palestra" });
+  await expect(card).toBeVisible();
+  await shot(page, "35-oggi-insieme");
+
+  await page.getByRole("button", { name: "Inizia", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Ho finito, interrogami" })).toBeVisible();
+  // Di domenica l'allenamento non è previsto: lo si rende tale.
+  await sql(`update area set days = '[0,1,2,3,4,5,6]' where user_id = ${user}`);
+  await page.goto("/oggi");
+  await card.getByRole("button", { name: "Inizia l'allenamento" }).click();
+  await expect(page.getByRole("button", { name: "Metti in pausa" })).toBeVisible();
+  const { rows } = await sql(`select running_since from study_session where user_id = ${user}`);
+  expect(rows).toEqual([{ running_since: null }]);
+});

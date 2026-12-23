@@ -14,7 +14,7 @@ export default async function Welcome() {
   if (p) redirect("/oggi");
   return (
     <Page>
-      <h1 className="title mb-8">Quando studi</h1>
+      <h1 className="title mb-8">Da dove parti</h1>
       <ScheduleForm mode="nuovo" initial={{ mainTime: "15:00", weekly: [120, 120, 120, 120, 120, 180, 0] }} />
     </Page>
   );

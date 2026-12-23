@@ -6,7 +6,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { fsrs, Rating, type Card, type Grade } from "ts-fsrs";
 import { z } from "zod";
-import { aiConnection, db, dayLog, exam, flashcard, material, pause, profile, pushSubscription, task, topic, user } from "@/db";
+import { aiConnection, area, db, dayLog, exam, flashcard, material, pause, profile, pushSubscription, task, topic, user } from "@/db";
+import { finishActivity, loadArea, setActivityRunning, startActivity } from "@/lib/areas-db";
 import { testKey } from "@/lib/ai/client";
 import { saveConnection } from "@/lib/ai/connection";
 import { AiError } from "@/lib/ai/errors";
@@ -17,7 +18,7 @@ import { isPushEndpoint, pushTo } from "@/lib/notify/push";
 import { startSimulation } from "@/lib/simulation-db";
 import { EARLY_CARRIED } from "@/lib/streak";
 import { finishTimer, NOT_STARTED, ownExam, replan, setRunning, setTopicKnown, startSession, type Member } from "@/lib/study";
-import { addDays, formatDay, isDay, isValidTimeZone, localNow } from "@/lib/time";
+import { addDays, formatDay, isDay, isValidTimeZone, localNow, parseTime } from "@/lib/time";
 import { requireMember, requireUser } from "@/lib/user";
 
 export type Result = { error?: string; note?: string };
@@ -52,26 +53,27 @@ const scheduleSchema = z.object({
 
 // --- Profilo ---
 
-export async function createProfile(input: { adult: boolean; timeZone: string; mainTime: string; weekly: number[] }): Promise<Result> {
+export async function createProfile(input: { adult: boolean; timeZone: string; mainTime: string; weekly: number[]; study: boolean; gym: boolean }): Promise<Result> {
   const u = await requireUser();
   const r = await attempt(async () => {
     if (input.adult !== true) throw new UserError("Lock In è solo per maggiorenni.");
-    const s = scheduleSchema.parse(input);
+    if (!input.study && !input.gym) throw new UserError("Scegli almeno una cosa da tenere sotto controllo.");
+    const s = input.study ? scheduleSchema.parse(input) : { mainTime: "15:00", weekly: Array<number>(7).fill(0) };
     const timeZone = typeof input.timeZone === "string" && isValidTimeZone(input.timeZone) ? input.timeZone : "Europe/Rome";
     await db
       .insert(profile)
-      .values({ userId: u.id, timeZone, ...s, openFrom: localNow(new Date(), timeZone).day })
+      .values({ userId: u.id, timeZone, ...s, study: Boolean(input.study), openFrom: localNow(new Date(), timeZone).day })
       .onConflictDoNothing();
   });
   if (r.error) return r;
-  redirect("/collega");
+  redirect(input.gym ? "/palestra" : "/collega");
 }
 
 export async function updateSchedule(input: { mainTime: string; weekly: number[] }): Promise<Result> {
   const m = await member();
   return attempt(async () => {
     const s = scheduleSchema.parse(input);
-    await db.update(profile).set(s).where(eq(profile.userId, m.userId));
+    await db.update(profile).set({ ...s, study: true }).where(eq(profile.userId, m.userId));
     await replan({ ...m, weekly: s.weekly });
     revalidatePath("/", "layout");
   });
@@ -138,6 +140,7 @@ const examSchema = z.object({ name: z.string().trim().min(1, "Scrivi il nome del
 
 export async function createExam(input: { name: string; date: string }): Promise<Result> {
   const m = await member();
+  if (!(await requireMember()).profile.study) return { error: "Prima aggiungi lo studio da Impostazioni." };
   let id = "";
   const r = await attempt(async () => {
     const data = examSchema.parse(input);
@@ -299,6 +302,76 @@ export async function endTimer(sessionId: string): Promise<Result> {
   return attempt(async () => {
     await finishTimer(m.userId, sessionId);
     revalidatePath(`/sessione/${sessionId}`);
+  });
+}
+
+// --- Palestra ---
+
+const gymSchema = z.object({
+  days: z
+    .array(z.number().int().min(0).max(6))
+    .min(1, "Scegli almeno un giorno.")
+    .max(6, "Lascia almeno un giorno di riposo.")
+    .transform((d) => [...new Set(d)].sort()),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Scegli un orario."),
+  minutes: z.number().int().min(20, "Almeno 20 minuti.").max(180, "Al massimo 3 ore."),
+});
+
+export async function saveGym(input: { days: number[]; time: string; minutes: number }): Promise<Result> {
+  const m = await member();
+  const { profile: p } = await requireMember();
+  let created = false;
+  const r = await attempt(async () => {
+    const data = gymSchema.parse(input);
+    // I giorni passati si chiudono con i giorni di allora, non con quelli nuovi.
+    if (await loadArea(m.userId, "palestra", m.today)) {
+      await db.update(area).set(data).where(and(eq(area.userId, m.userId), eq(area.kind, "palestra")));
+    } else {
+      created = true;
+      // Se l'orario di oggi è già passato si parte da domani: nessuno comincia con un salto.
+      const openFrom = m.minutes < parseTime(data.time) ? m.today : addDays(m.today, 1);
+      await db.insert(area).values({ userId: m.userId, kind: "palestra", ...data, openFrom }).onConflictDoNothing();
+    }
+    revalidatePath("/", "layout");
+  });
+  if (r.error || !created) return r;
+  const [ai] = await db.select({ provider: aiConnection.provider }).from(aiConnection).where(eq(aiConnection.userId, m.userId));
+  redirect(p.study && !ai ? "/collega" : "/oggi");
+}
+
+export async function removeGym(): Promise<Result> {
+  const m = await member();
+  const r = await attempt(async () => {
+    await db.delete(area).where(and(eq(area.userId, m.userId), eq(area.kind, "palestra")));
+    revalidatePath("/", "layout");
+  });
+  if (r.error) return r;
+  redirect("/oggi");
+}
+
+export async function beginWorkout(): Promise<Result> {
+  const m = await member();
+  let id = "";
+  const r = await attempt(async () => {
+    id = await startActivity(m.userId, "palestra", m.today);
+  });
+  if (r.error) return r;
+  redirect(`/allenamento/${id}`);
+}
+
+export async function toggleWorkout(id: string, running: boolean): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await setActivityRunning(m.userId, id, running);
+    revalidatePath(`/allenamento/${id}`);
+  });
+}
+
+export async function endWorkout(id: string): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await finishActivity(m.userId, id);
+    revalidatePath("/", "layout");
   });
 }
 

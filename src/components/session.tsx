@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { memo, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
-import { endTimer, toggleTimer } from "@/app/actions";
+import { endTimer, endWorkout, toggleTimer, toggleWorkout } from "@/app/actions";
 import { postJson, shrinkPhoto } from "@/lib/client";
 import { Line } from "./reading";
 import { Button, Notice } from "./ui";
@@ -14,7 +14,53 @@ const clock = (s: number) => {
   return `${h ? `${h}:` : ""}${mm}:${String(s % 60).padStart(2, "0")}`;
 };
 
-export function Timer({ sessionId, seconds, running, required, ready }: { sessionId: string; seconds: number; running: boolean; required: number; ready: boolean }) {
+type TimerProps = {
+  seconds: number;
+  running: boolean;
+  required: number;
+  label: string;
+  /** Cosa dire quando gira: con i minuti che mancano, oppure senza se il minimo è fatto. */
+  status: (missing: string | null) => string;
+  finish: string;
+  blocked?: boolean;
+  onFinish: () => Promise<{ error?: string }>;
+  onToggle: () => Promise<{ error?: string }>;
+};
+
+export function Timer({ sessionId, ready, ...rest }: { sessionId: string; seconds: number; running: boolean; required: number; ready: boolean }) {
+  return (
+    <Clock
+      {...rest}
+      label="Tempo di studio"
+      finish="Ho finito, interrogami"
+      blocked={!ready}
+      status={(missing) =>
+        missing
+          ? `Ancora ${missing} prima della verifica. Niente altre app.`
+          : !ready
+            ? "Il minimo è fatto, ma le domande non sono pronte. Prepara il materiale qui sotto."
+            : "Il minimo è fatto. Continua finché serve, poi verifica."
+      }
+      onFinish={() => endTimer(sessionId)}
+      onToggle={() => toggleTimer(sessionId, !rest.running)}
+    />
+  );
+}
+
+export function WorkoutTimer({ id, ...rest }: { id: string; seconds: number; running: boolean; required: number }) {
+  return (
+    <Clock
+      {...rest}
+      label="Tempo di allenamento"
+      finish="Ho finito"
+      status={(missing) => (missing ? `Ancora ${missing} prima di poterlo chiudere.` : "Il minimo è fatto. Finisci quello che hai iniziato, poi chiudi.")}
+      onFinish={() => endWorkout(id)}
+      onToggle={() => toggleWorkout(id, !rest.running)}
+    />
+  );
+}
+
+function Clock({ seconds, running, required, label, status, finish, blocked = false, onFinish, onToggle }: TimerProps) {
   const [now, setNow] = useState(seconds);
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
@@ -28,7 +74,7 @@ export function Timer({ sessionId, seconds, running, required, ready }: { sessio
     return () => clearInterval(id);
   }, [seconds, running]);
 
-  // Lo schermo resta acceso mentre studi, se il dispositivo lo permette.
+  // Lo schermo resta acceso mentre il timer gira, se il dispositivo lo permette.
   useEffect(() => {
     if (!running || !("wakeLock" in navigator)) return;
     let lock: WakeLockSentinel | undefined;
@@ -48,23 +94,19 @@ export function Timer({ sessionId, seconds, running, required, ready }: { sessio
 
   return (
     <section>
-      <p role="timer" aria-label="Tempo di studio" className={`text-[clamp(5.5rem,30vw,11rem)] leading-none font-black tracking-tight tabular-nums [font-stretch:62%] ${running ? "" : "text-soft"}`}>
+      <p role="timer" aria-label={label} className={`text-[clamp(5.5rem,30vw,11rem)] leading-none font-black tracking-tight tabular-nums [font-stretch:62%] ${running ? "" : "text-soft"}`}>
         {clock(now)}
       </p>
       <p className="mt-2 mb-6 text-lg">
-        {!running
-          ? "Fermo. Il tempo non conta finché non riprendi."
-          : missing
-            ? `Ancora ${missing >= 60 ? `${Math.ceil(missing / 60)} min` : `${missing} secondi`} prima della verifica. Niente altre app.`
-            : !ready
-              ? "Il minimo è fatto, ma le domande non sono pronte. Prepara il materiale qui sotto."
-              : "Il minimo è fatto. Continua finché serve, poi verifica."}
+        {running
+          ? status(missing ? (missing >= 60 ? `${Math.ceil(missing / 60)} min` : `${missing} secondi`) : null)
+          : "Fermo. Il tempo non conta finché non riprendi."}
       </p>
       <div className="space-y-3">
-        <Button disabled={missing > 0 || !ready || pending} onClick={() => run(() => endTimer(sessionId))}>
-          Ho finito, interrogami
+        <Button disabled={missing > 0 || blocked || pending} onClick={() => run(onFinish)}>
+          {finish}
         </Button>
-        <Button kind="secondary" disabled={pending} onClick={() => run(() => toggleTimer(sessionId, !running))}>
+        <Button kind="secondary" disabled={pending} onClick={() => run(onToggle)}>
           {running ? "Metti in pausa" : "Riprendi"}
         </Button>
         <Notice>{error}</Notice>
