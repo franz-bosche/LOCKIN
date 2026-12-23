@@ -1,11 +1,11 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db, dayLog, exam, material, profile, studySession, task, topic, user } from "@/db";
 import { saveConnection } from "@/lib/ai/connection";
 import { missingPages, size } from "@/lib/coverage";
 import { closeUserDays } from "@/lib/days";
 import { EARLY_CARRIED } from "@/lib/streak";
-import { examSummaries, progressFor, setTopicKnown, splitAndPlan, startSession, weakSpotsForExam, type Member } from "@/lib/study";
+import { examSummaries, progressFor, replan, setTopicKnown, splitAndPlan, startSession, weakSpotsForExam, type Member } from "@/lib/study";
 import { addDays, localNow } from "@/lib/time";
 
 const { day: today } = localNow(new Date(), "Europe/Rome");
@@ -29,19 +29,18 @@ beforeEach(async () => {
 });
 
 describe("setTopicKnown", () => {
-  it("segna Lo so già: toglie studio aperto (anche oggi), tiene ripassi, conserva sessioni/checks e non conta come tenuto/saltato", async () => {
+  it("toglie gli impegni futuri, tiene i ripassi, conserva sessioni/checks, non segna pagine fuori e su annulla rimette lo studio", async () => {
     const { m, examId, topics } = await setupPlanned();
-    const todayTasks = await db.select().from(task).where(and(eq(task.examId, examId), eq(task.day, today), eq(task.kind, "studio")));
-    const target = todayTasks[0]!;
+    const futureStudio = await db
+      .select()
+      .from(task)
+      .where(and(eq(task.examId, examId), gt(task.day, today), eq(task.kind, "studio")));
+    const target = futureStudio[0]!;
     const sessionId = await startSession(m.userId, target.id);
     await db
       .update(studySession)
-      .set({
-        seconds: 1200,
-        checks: [{ question: "Q1", answer: "A1", given: "sbagliata", ok: false, note: "Rivedi" }],
-      })
+      .set({ seconds: 1200 })
       .where(eq(studySession.id, sessionId));
-    // Aggiunge anche una seconda sessione "rifare" per verificare che resti nei punti deboli.
     await db.insert(studySession).values({
       userId: m.userId,
       taskId: target.id,
@@ -54,18 +53,15 @@ describe("setTopicKnown", () => {
 
     await setTopicKnown(m, target.topicId, true);
 
-    // Nessun task di studio aperto resta per quell'argomento, ma i ripassi restano.
     const afterTasks = await db.select().from(task).where(eq(task.topicId, target.topicId));
     expect(afterTasks.some((t) => t.kind === "studio" && (t.status === "da_fare" || t.status === "sospeso"))).toBe(false);
     expect(afterTasks.some((t) => t.kind === "ripasso" && t.status === "da_fare")).toBe(true);
 
-    // Sessione attiva annullata ma storia conservata (ore studiate + punti deboli).
     const [sess] = await db.select().from(studySession).where(eq(studySession.id, sessionId));
     expect(sess).toMatchObject({ status: "annullata", runningSince: null });
     const weak = await weakSpotsForExam(m.userId, examId);
     expect(weak.topics.some((tp) => tp.topicId === target.topicId)).toBe(true);
 
-    // Le pagine coperte non risultano "rimaste fuori".
     const [mat] = await db.select().from(material).where(eq(material.examId, examId));
     const currentTopics = await db.select().from(topic).where(eq(topic.examId, examId));
     const missing = missingPages(mat!.pages.length, currentTopics.map((t) => t.source)).reduce((n, r) => n + size(r), 0);
@@ -80,6 +76,99 @@ describe("setTopicKnown", () => {
     for (const tp of topics) await setTopicKnown(m, tp.id, true);
     const prog = await progressFor(m.userId, today, "Europe/Rome");
     expect(prog.exams[0]).toMatchObject({ closedTopics: 0, knownTopics: topics.length, totalTopics: topics.length });
+  });
+
+  it("impegno di oggi aperto: segnare alle 23:30 lo lascia da fare con sessione aperta, resiste al ricalcolo e se saltato azzera la serie", async () => {
+    const { m, examId } = await setupPlanned();
+    await db.update(profile).set({ streak: 4, best: 6 }).where(eq(profile.userId, m.userId));
+    const todayStudio = await db
+      .select()
+      .from(task)
+      .where(and(eq(task.examId, examId), eq(task.day, today), eq(task.kind, "studio")));
+    const target = todayStudio[0]!;
+    const sessionId = await startSession(m.userId, target.id);
+
+    const lateMember: Member = { ...m, minutes: 23 * 60 + 30 };
+    await setTopicKnown(lateMember, target.topicId, true);
+
+    // L'impegno di oggi resta da fare e la sua sessione aperta non viene annullata.
+    const [afterMark] = await db.select().from(task).where(eq(task.id, target.id));
+    expect(afterMark).toMatchObject({ day: today, status: "da_fare" });
+    const [sess] = await db.select().from(studySession).where(eq(studySession.id, sessionId));
+    expect(sess!.status).toBe("attiva");
+
+    // Anche dopo "Ricalcola il piano", l'impegno di oggi resta.
+    await replan(lateMember, examId);
+    const [afterReplan] = await db.select().from(task).where(eq(task.id, target.id));
+    expect(afterReplan).toMatchObject({ day: today, status: "da_fare" });
+
+    // Annullare mentre l'impegno di oggi è ancora aperto non raddoppia lo studio (remaining conta già la quota tenuta).
+    await setTopicKnown(lateMember, target.topicId, false);
+    const openAfterUndo = await db
+      .select()
+      .from(task)
+      .where(and(eq(task.topicId, target.topicId), eq(task.kind, "studio"), eq(task.status, "da_fare")));
+    expect(openAfterUndo.reduce((sum, t) => sum + t.share, 0)).toBeCloseTo(1, 4);
+
+    // Risegna e chiude il giorno senza finirlo: esito "saltato" e serie a 0.
+    await setTopicKnown(lateMember, target.topicId, true);
+    const closed = await closeUserDays(m.userId, addDays(today, 1));
+    expect(closed!.streak).toBe(0);
+    const [log] = await db.select().from(dayLog).where(and(eq(dayLog.userId, m.userId), eq(dayLog.day, today)));
+    expect(log!.outcome).toBe("saltato");
+  });
+
+  it("più recuperi Lo so già che superano le ore di oggi restano tutti dopo il ricalcolo", async () => {
+    const { m, examId, topics } = await setupPlanned();
+    await db.delete(task).where(eq(task.examId, examId));
+    // 3 recuperi da 60 min (= 180 min > 120 min di capacità giornaliera) su argomenti "Lo so già".
+    for (let i = 0; i < 3; i++) {
+      await db.update(topic).set({ known: true }).where(eq(topic.id, topics[i]!.id));
+      await db.insert(task).values({
+        userId: m.userId,
+        examId,
+        topicId: topics[i]!.id,
+        kind: "studio",
+        day: today,
+        minutes: 60,
+        share: 1,
+        sort: i,
+        status: "da_fare",
+        carried: 1,
+      });
+    }
+
+    await replan(m, examId);
+    const remaining = await db
+      .select()
+      .from(task)
+      .where(and(eq(task.examId, examId), eq(task.day, today), eq(task.kind, "studio"), eq(task.status, "da_fare")));
+    expect(remaining).toHaveLength(3);
+  });
+
+  it("un anticipato aperto (carried = -1) esce subito quando si segna Lo so già", async () => {
+    const { m, examId, topics } = await setupPlanned();
+    const earlyTopic = topics[1]!;
+    await db.delete(task).where(and(eq(task.topicId, earlyTopic.id), eq(task.kind, "studio")));
+    const [early] = await db
+      .insert(task)
+      .values({
+        userId: m.userId,
+        examId,
+        topicId: earlyTopic.id,
+        kind: "studio",
+        day: today,
+        minutes: 30,
+        share: 1,
+        sort: 9,
+        status: "da_fare",
+        carried: EARLY_CARRIED,
+      })
+      .returning();
+
+    await setTopicKnown(m, earlyTopic.id, true);
+    const stillThere = await db.select().from(task).where(eq(task.id, early!.id));
+    expect(stillThere).toHaveLength(0);
   });
 
   it("con metà parti già fatte, annulla rimette solo la quota mancante", async () => {
@@ -111,54 +200,13 @@ describe("setTopicKnown", () => {
     expect(bTopic!.known).toBe(false);
   });
 
-  it("togliere gli impegni di oggi con Lo so già lascia il giorno vuoto e la serie invariata, e toglie anche un anticipato", async () => {
-    const { m, examId, topics } = await setupPlanned();
-    await db.update(profile).set({ streak: 4, best: 6 }).where(eq(profile.userId, m.userId));
-
-    // Aggiunge un impegno anticipato su un altro argomento per verificare che esca anche quello.
-    const earlyTopic = topics[1]!;
-    await db.delete(task).where(and(eq(task.topicId, earlyTopic.id), eq(task.kind, "studio")));
-    await db.insert(task).values({
-      userId: m.userId,
-      examId,
-      topicId: earlyTopic.id,
-      kind: "studio",
-      day: today,
-      minutes: 30,
-      share: 1,
-      sort: 9,
-      status: "da_fare",
-      carried: EARLY_CARRIED,
-    });
-
-    const lateMember: Member = { ...m, minutes: 23 * 60 + 30 };
-    const todayStudio = await db
-      .select({ topicId: task.topicId })
-      .from(task)
-      .where(and(eq(task.userId, m.userId), eq(task.day, today), eq(task.kind, "studio")));
-    for (const topicId of new Set(todayStudio.map((t) => t.topicId))) {
-      await setTopicKnown(lateMember, topicId, true);
-    }
-
-    const openToday = await db.select().from(task).where(and(eq(task.userId, m.userId), eq(task.day, today), eq(task.status, "da_fare")));
-    expect(openToday).toHaveLength(0);
-
-    const closed = await closeUserDays(m.userId, addDays(today, 1));
-    expect(closed!.streak).toBe(4);
-    const [log] = await db.select().from(dayLog).where(and(eq(dayLog.userId, m.userId), eq(dayLog.day, today)));
-    expect(log!.outcome).toBe("vuoto");
-  });
-
   it("examSummaries conta nel totale i task persi dopo l'esame ma esclude quelli messi a perso prima da Lo so già", async () => {
     const { m, examId, topics } = await setupPlanned();
     const [e] = await db.select().from(exam).where(eq(exam.id, examId));
     await db.delete(task).where(eq(task.examId, examId));
     await db.insert(task).values([
-      // 1 fatto
       { userId: m.userId, examId, topicId: topics[0]!.id, kind: "studio", day: today, minutes: 30, share: 1, sort: 0, status: "fatto" },
-      // 1 perso reale (day >= exam.date) -> deve contare nel totale
       { userId: m.userId, examId, topicId: topics[1]!.id, kind: "studio", day: e!.date, minutes: 30, share: 1, sort: 1, status: "perso" },
-      // 1 perso da "Lo so già" (day < exam.date) -> NON deve contare nel totale
       { userId: m.userId, examId, topicId: topics[2]!.id, kind: "studio", day: addDays(today, 1), minutes: 30, share: 1, sort: 2, status: "perso" },
     ]);
 

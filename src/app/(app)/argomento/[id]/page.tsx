@@ -58,14 +58,18 @@ export default async function TopicPage({ params }: PageProps<"/argomento/[id]">
         <div className="mb-10 border-t-2 border-line pt-4">
           {t.known ? (
             <>
-              <p className="mb-3 text-soft">Segnato come &ldquo;Lo sai già&rdquo;: è fuori dallo studio, ma resta nei ripassi.</p>
+              <p className="mb-3 text-soft">
+                Segnato come &ldquo;Lo sai già&rdquo;: esce dallo studio da domani e resta nei ripassi. Quello che è in programma oggi resta da fare.
+              </p>
               <ActionButton kind="secondary" action={unmarkTopicKnown.bind(null, id)}>
                 Annulla &ldquo;Lo so già&rdquo;
               </ActionButton>
             </>
           ) : (
             <>
-              <p className="mb-3 text-soft">Se lo conosci già, esce dallo studio ma resta nei ripassi e il piano si ricalcola.</p>
+              <p className="mb-3 text-soft">
+                Esce dallo studio da domani, resta nei ripassi e il piano si ricalcola. Quello che è in programma oggi resta da fare.
+              </p>
               <ActionButton kind="secondary" action={markTopicKnown.bind(null, id)}>
                 Lo so già
               </ActionButton>

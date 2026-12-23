@@ -9,7 +9,7 @@ import { CHECK, checkSchema, quote, STUDY, studySchema, TOPICS, topicsSchema } f
 import { UserError } from "./errors";
 import { planExam } from "./planner";
 import { buildCalendar, buildExamProgress, buildWeeklyHours } from "./progress";
-import { PASS_MARK, QUESTIONS_PER_CHECK, requiredSeconds, sortTasks } from "./streak";
+import { EARLY_CARRIED, isEarly, PASS_MARK, QUESTIONS_PER_CHECK, requiredSeconds, sortTasks } from "./streak";
 import { addDays, localNow, weekday, type Day } from "./time";
 import { buildWeakSpots } from "./weak-spots";
 
@@ -189,16 +189,28 @@ async function replanIn(tx: Tx, m: Member, examId: string, share: (day: Day) => 
   const todayCapacity = m.weekly[weekday(m.today)] ?? 0;
 
   const knownIds = new Set(topics.filter((t) => t.known).map((t) => t.id));
+  const isKnownDue = (t: (typeof tasks)[number]) => t.kind === "studio" && knownIds.has(t.topicId) && !isEarly(t);
   const done = tasks.filter((t) => t.status === "fatto");
   const dueToday = sortTasks(
     tasks
-      .filter((t) => (t.status === "da_fare" || t.status === "sospeso") && t.day <= m.today && !(t.kind === "studio" && knownIds.has(t.topicId)))
+      .filter((t) => (t.status === "da_fare" || t.status === "sospeso") && t.day <= m.today && !(t.kind === "studio" && knownIds.has(t.topicId) && isEarly(t)))
       .map((t) => ({ ...t, examDate: e!.date })),
   );
   const kept: typeof dueToday = [];
   let keptMinutes = 0;
+  let full = false;
   for (const t of dueToday) {
-    if (kept.length && keptMinutes + t.minutes > todayCapacity) break;
+    if (isKnownDue(t)) {
+      // Gli impegni di oggi o recuperi su un argomento "Lo so già" restano sempre da fare, anche oltre le ore di oggi:
+      // siccome per i "Lo so già" remaining è 0, scartarli li farebbe sparire.
+      kept.push(t);
+      keptMinutes += t.minutes;
+      continue;
+    }
+    if (full || (kept.length && keptMinutes + t.minutes > todayCapacity)) {
+      full = true;
+      continue;
+    }
     kept.push(t);
     keptMinutes += t.minutes;
   }
@@ -250,11 +262,21 @@ export async function setTopicKnown(m: Member, topicId: string, known: boolean) 
     await tx.update(topic).set({ known }).where(and(eq(topic.id, topicId), eq(topic.userId, m.userId)));
 
     if (known) {
-      const openStudio = await tx
+      // "Lo so già" vale da domani: escono solo gli impegni futuri e gli anticipati (carried = -1).
+      // Gli impegni di oggi o recuperi restano da fare (con le loro sessioni aperte) per non eludere la serie.
+      const removableStudio = await tx
         .select({ id: task.id })
         .from(task)
-        .where(and(eq(task.topicId, topicId), eq(task.userId, m.userId), eq(task.kind, "studio"), inArray(task.status, ["da_fare", "sospeso"])));
-      const openIds = openStudio.map((x) => x.id);
+        .where(
+          and(
+            eq(task.topicId, topicId),
+            eq(task.userId, m.userId),
+            eq(task.kind, "studio"),
+            inArray(task.status, ["da_fare", "sospeso"]),
+            or(gt(task.day, m.today), eq(task.carried, EARLY_CARRIED)),
+          ),
+        );
+      const openIds = removableStudio.map((x) => x.id);
       if (openIds.length) {
         await tx
           .update(studySession)
