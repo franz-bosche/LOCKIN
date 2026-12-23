@@ -59,6 +59,9 @@ export default async function Today() {
         <h1 className="title mb-4">Nessun esame, nessun piano</h1>
         <p className="mb-8 max-w-[42ch] text-soft">Dimmi cosa devi dare e quando. Al resto penso io, tranne che a studiare.</p>
         <ButtonLink href="/esami/nuovo">Aggiungi un esame</ButtonLink>
+        <Link href="/progressi" className="mt-4 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
+          Progressi
+        </Link>
       </Page>
     );
 
@@ -83,7 +86,10 @@ export default async function Today() {
       </h1>
       <p className="mt-1 text-soft">
         {profile.streak ? `Serie di ${profile.streak} ${profile.streak === 1 ? "giorno" : "giorni"}.` : "Serie a zero."}
-        {profile.best > 0 && ` Record ${profile.best}.`}
+        {profile.best > 0 && ` Record ${profile.best}.`}{" "}
+        <Link href="/progressi" className="font-semibold text-fg underline underline-offset-4">
+          Progressi
+        </Link>
       </p>
 
       {paused && (

@@ -358,3 +358,19 @@ test("studiare in anticipo e non finire non fa perdere la serie", async ({ page 
   await expect(page).toHaveURL(/\/sessione\//);
   await expect(page.getByRole("timer")).toBeVisible();
 });
+
+test("la pagina progressi mostra serie, calendario, ore e argomenti senza scorrimento orizzontale", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await withPlan(page, "nove@example.com");
+  await page.getByRole("link", { name: "Oggi", exact: true }).click();
+  await page.getByRole("link", { name: "Progressi" }).click();
+  await expect(page).toHaveURL(/\/progressi$/);
+  await expect(page.getByRole("heading", { name: "Progressi" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ultimi 60 giorni" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ore studiate" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Argomenti per esame" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Algoritmi e strutture dati" })).toBeVisible();
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  expect(overflow).toBe(false);
+});

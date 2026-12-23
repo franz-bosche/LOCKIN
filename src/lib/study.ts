@@ -1,13 +1,14 @@
 import "server-only";
 import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { createEmptyCard } from "ts-fsrs";
-import { db, exam, flashcard, material, studySession, task, topic, type Check, type Question, type Source, type Tx } from "@/db";
+import { db, dayLog, exam, flashcard, material, studySession, task, topic, type Check, type Question, type Source, type Tx } from "@/db";
 import { ask, type Image } from "./ai/client";
 import { AiError } from "./ai/errors";
 import { batches, missingPages, size, slice, withoutRepeats, type Range } from "./coverage";
 import { CHECK, checkSchema, quote, STUDY, studySchema, TOPICS, topicsSchema } from "./ai/prompts";
 import { UserError } from "./errors";
 import { planExam } from "./planner";
+import { buildCalendar, buildExamProgress, buildWeeklyHours } from "./progress";
 import { PASS_MARK, QUESTIONS_PER_CHECK, requiredSeconds, sortTasks } from "./streak";
 import { addDays, localNow, weekday, type Day } from "./time";
 
@@ -506,4 +507,37 @@ export async function startedToday(userId: string, today: Day, timeZone: string)
     .from(studySession)
     .where(and(eq(studySession.userId, userId), gte(studySession.startedAt, new Date(Date.now() - 25 * 3600_000))));
   return rows.some((r) => localNow(r.at, timeZone).day === today);
+}
+
+/** Dati per la pagina Progressi: calendario 60 giorni, ore settimanali (incluse sessioni annullate) e argomenti chiusi per esame. */
+export async function progressFor(userId: string, today: Day, timeZone: string, now = new Date()) {
+  const calendarFrom = addDays(today, -59);
+  const sessionsFrom = new Date(now.getTime() - 65 * 86_400_000);
+  const [logs, sessions, exams, topics, tasks] = await Promise.all([
+    db
+      .select({ day: dayLog.day, outcome: dayLog.outcome })
+      .from(dayLog)
+      .where(and(eq(dayLog.userId, userId), gte(dayLog.day, calendarFrom), lte(dayLog.day, today))),
+    db
+      .select({ startedAt: studySession.startedAt, seconds: studySession.seconds, runningSince: studySession.runningSince })
+      .from(studySession)
+      .where(and(eq(studySession.userId, userId), gte(studySession.startedAt, sessionsFrom))),
+    db.select({ id: exam.id, name: exam.name, date: exam.date }).from(exam).where(eq(exam.userId, userId)).orderBy(asc(exam.date)),
+    db.select({ id: topic.id, examId: topic.examId }).from(topic).where(eq(topic.userId, userId)),
+    db
+      .select({ topicId: task.topicId, kind: task.kind, status: task.status, share: task.share })
+      .from(task)
+      .where(eq(task.userId, userId)),
+  ]);
+
+  return {
+    calendar: buildCalendar(today, logs, 60),
+    weekly: buildWeeklyHours(
+      sessions.map((s) => ({ startedAt: s.startedAt, seconds: elapsedSeconds(s, now) })),
+      today,
+      timeZone,
+      8,
+    ),
+    exams: buildExamProgress(exams, topics, tasks),
+  };
 }
