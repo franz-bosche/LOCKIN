@@ -2,6 +2,7 @@ import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionButton } from "@/components/action-button";
+import { Overview } from "@/components/overview";
 import { Preparer } from "@/components/preparer";
 import { SkipAnswer } from "@/components/skip-answer";
 import { StartButton } from "@/components/start-button";
@@ -9,7 +10,7 @@ import { ButtonLink, DaysLeft, Page } from "@/components/ui";
 import { endPause, startAhead } from "@/app/actions";
 import { aiConnection, db, dayLog, pause } from "@/db";
 import { isEarly } from "@/lib/streak";
-import { dueCardCount, nextTask, startedToday, tasksForToday, upcomingExams, type TodayTask } from "@/lib/study";
+import { dueCardCount, nextTask, startedToday, studyOverview, tasksForToday, upcomingExams, type TodayTask } from "@/lib/study";
 import { addDays, daysBetween, formatDay, formatMinutes, parseTime } from "@/lib/time";
 import { requireMember } from "@/lib/user";
 
@@ -73,7 +74,10 @@ export default async function Today() {
   const late = !paused && !started && openDue.length > 0 && minutes > parseTime(profile.mainTime);
   const days = daysBetween(today, exam.date);
   const canAdvance = open.length === 0 && !paused;
-  const next = !tasks.length || canAdvance ? await nextTask(user.id, today) : null;
+  const [next, overview] = await Promise.all([
+    !tasks.length || canAdvance ? nextTask(user.id, today) : Promise.resolve(null),
+    !paused && exams.length >= 2 ? studyOverview({ userId: user.id, today, weekly: profile.weekly }) : Promise.resolve(null),
+  ]);
 
   return (
     <Page field={late ? "debito" : undefined}>
@@ -136,6 +140,8 @@ export default async function Today() {
           )}
         </section>
       ) : null}
+
+      {!paused && overview && overview.exams.length >= 2 && <Overview overview={overview} today={today} />}
 
       {rest.length > 0 && (
         <section className="mt-12">
