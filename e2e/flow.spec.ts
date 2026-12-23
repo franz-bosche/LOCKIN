@@ -702,3 +702,75 @@ test("studio e palestra insieme: due cose in Oggi e un timer alla volta", async 
   const { rows } = await sql(`select running_since from study_session where user_id = ${user}`);
   expect(rows).toEqual([{ running_since: null }]);
 });
+
+test("palestra con scheda: la crea l'AI, si segnano i pesi e si vedono i progressi", async ({ page }) => {
+  const email = "scheda@example.com";
+  const user = `(select id from "user" where email = '${email}')`;
+  await withPlan(page, email);
+  await page.goto("/palestra");
+  await page.getByLabel("A che ora?").fill("23:59");
+  await page.getByRole("button", { name: "Comincia" }).click();
+  await expect(page).toHaveURL(/oggi/);
+  await sql(`update area set days = '[0,1,2,3,4,5,6]', open_from = (now() at time zone 'Europe/Rome')::date where user_id = ${user}`);
+  await page.goto("/oggi");
+  await page.getByRole("link", { name: "Aggiungi la scheda" }).click();
+
+  const editor = page.getByLabel(/^La tua scheda/);
+  await page.getByLabel("Foto della scheda", { exact: true }).setInputFiles({ name: "scheda.png", mimeType: "image/png", buffer: PNG });
+  await expect(editor).toHaveValue("Dalla foto\nTrazioni 3xmax");
+  await page.getByText("Falla creare alla tua AI").click();
+  await page.getByLabel(/Dolori o infortuni/).fill("spalla destra");
+  await page.getByRole("button", { name: "Crea la scheda" }).click();
+  await expect(editor).toHaveValue(/Giorno A\nPanca piana 2x8/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot(page, "41-scheda");
+  const good = await editor.inputValue();
+  await editor.fill("Panca piana");
+  await expect(page.getByText(/non c'è nessun esercizio/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Salva la scheda" })).toBeDisabled();
+  await editor.fill(good);
+  await page.getByRole("button", { name: "Salva la scheda" }).click();
+  await expect(page.getByRole("heading", { name: /Giorno A, la prossima/ })).toBeVisible();
+
+  await page.goto("/oggi");
+  await page.getByRole("button", { name: "Inizia l'allenamento" }).click();
+  await expect(page.getByRole("heading", { name: "Giorno A" })).toBeVisible();
+  await sql(`update activity set running_since = now() - interval '1 hour' where user_id = ${user}`);
+  await page.reload();
+  const finish = page.getByRole("button", { name: "Ho finito" });
+  await expect(page.getByText("Il tempo c'è, ma mancano 2 serie da segnare.")).toBeVisible();
+  await expect(finish).toBeDisabled();
+  const bench = page.getByRole("form", { name: "Panca piana" });
+  await bench.getByLabel("Peso in kg").fill("sessanta");
+  await bench.getByRole("button", { name: "Segna la serie 1 di 2" }).click();
+  await expect(bench.getByText("Scrivi il peso in numeri.")).toBeVisible();
+  await bench.getByLabel("Peso in kg").fill("62,5");
+  await bench.getByRole("button", { name: "Segna la serie 1 di 2" }).click();
+  await expect(page.getByText("Serie 1: 62,5 kg × 8")).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await shot(page, "42-serie");
+  await bench.getByRole("button", { name: "Segna la serie 2 di 2" }).click();
+  await expect(page.getByText("Serie 2: 62,5 kg × 8")).toBeVisible();
+  await finish.click();
+  await expect(page.getByRole("heading", { name: "Fatto" })).toBeVisible();
+
+  // Come se fosse passato qualche giorno e il ciclo fosse tornato alla panca.
+  await sql(`update activity set day = day - 3, workout = 'Giorno B' where user_id = ${user}`);
+  await page.goto("/oggi");
+  await page.getByRole("button", { name: "Inizia l'allenamento" }).click();
+  await expect(page.getByText("Ultima volta: 62,5 kg × 8, 62,5 kg × 8")).toBeVisible();
+  await sql(`update activity set running_since = now() - interval '1 hour' where status = 'attiva' and user_id = ${user}`);
+  await expect(bench.getByLabel("Peso in kg")).toHaveValue("62,5");
+  await bench.getByLabel("Peso in kg").fill("65");
+  await bench.getByRole("button", { name: "Segna la serie 1 di 2" }).click();
+  await expect(page.getByText("Serie 1: 65 kg × 8")).toBeVisible();
+  await bench.getByRole("button", { name: "Segna la serie 2 di 2" }).click();
+  await expect(page.getByText("Serie 2: 65 kg × 8")).toBeVisible();
+  await finish.click();
+  await expect(page.getByText("65 kg × 8, +2,5 kg rispetto all'ultima volta")).toBeVisible();
+  await page.goto("/palestra");
+  await expect(page.getByText(/65 kg × 8, \+2,5 kg dall'inizio/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await shot(page, "43-progressi");
+});

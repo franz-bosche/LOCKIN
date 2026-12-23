@@ -18,19 +18,20 @@ export function GymCard({ gym, today, paused, main = false }: { gym: Gym; today:
   const best = Math.max(gym.best, streak);
   const next = formatDay(nextAreaDay(gym, today));
 
+  const plan = gym.next ? `${gym.next.name}. ` : "";
   const title = done ? "Allenamento fatto" : running ? "Allenamento in corso" : paused ? "Allenamenti in pausa" : due ? "Allenamento" : "Oggi riposo";
   const detail = done
-    ? `Il prossimo è ${next}.`
+    ? `Il prossimo è ${next}${gym.next ? `: ${gym.next.name}` : ""}.`
     : running
-      ? "Il timer ti aspetta."
+      ? `${open.workout ? `${open.workout}. ` : ""}Il timer ti aspetta.`
       : paused
         ? "Riprendono quando finisce la pausa."
         : gym.state === "recupero"
-          ? `Recupero di quello saltato, ${formatMinutes(gym.minutes)}.`
+          ? `${plan}Recupero di quello saltato, ${formatMinutes(gym.minutes)}.`
           : gym.state === "facoltativo"
-            ? `L'orario di oggi è passato: se lo fai conta, se no si parte ${next}.`
+            ? `${plan}L'orario di oggi è passato: se lo fai conta, se no si parte ${next}.`
             : due
-              ? `Alle ${gym.time}, ${formatMinutes(gym.minutes)}.`
+              ? `${plan}Alle ${gym.time}, ${formatMinutes(gym.minutes)}.`
               : `Il prossimo è ${next}.`;
 
   return (
@@ -40,8 +41,8 @@ export function GymCard({ gym, today, paused, main = false }: { gym: Gym; today:
       <p className="mt-1 text-soft">
         {streak ? `Serie di ${streak} ${streak === 1 ? "allenamento" : "allenamenti"}.` : "Serie a zero."}
         {best > 0 && ` Record ${best}.`}{" "}
-        <Link href="/palestra" className="font-semibold text-fg underline underline-offset-4">
-          Giorni e orario
+        <Link href={gym.sheet ? "/palestra" : "/palestra/scheda"} className="font-semibold text-fg underline underline-offset-4">
+          {gym.sheet ? "Scheda e progressi" : "Aggiungi la scheda"}
         </Link>
       </p>
       {!done && (running || (due && !paused)) && (

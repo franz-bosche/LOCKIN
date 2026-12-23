@@ -90,6 +90,14 @@ function reply(prompt: string) {
       photoNote: "Appunti scritti a mano.",
     });
   }
+  if (prompt.includes("Crea una scheda"))
+    return JSON.stringify({
+      workouts: [
+        { name: "Giorno A", exercises: [{ name: "Panca piana", sets: 2, reps: "8", note: "recupero 2 minuti" }, { name: "Plank", sets: 1, reps: "30 s", note: "" }] },
+        { name: "Giorno B", exercises: [{ name: "Squat", sets: 3, reps: "6-8", note: "" }] },
+      ],
+    });
+  if (prompt.includes("Trascrivi la scheda")) return JSON.stringify({ workouts: [{ name: "Dalla foto", exercises: [{ name: "Trazioni", sets: 3, reps: "max", note: "" }] }] });
   if (prompt.includes("Trascrivi fedelmente")) return JSON.stringify({ pages: ["Appunti trascritti dalla foto."] });
   return "ok";
 }

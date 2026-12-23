@@ -15,7 +15,7 @@ export default function Privacy() {
           <li>Nome, email e orari di studio</li>
           <li>Esami, testo estratto dai materiali, piano e materiale preparato dall&apos;AI</li>
           <li>Tempi delle sessioni, risposte alle verifiche, simulazioni (risposte e voti) e giorni saltati</li>
-          <li>Se usi la palestra: giorni, orario e durata degli allenamenti</li>
+          <li>Se usi la palestra: giorni, orario, scheda, durata degli allenamenti e pesi che segni</li>
           <li>La chiave della tua AI, cifrata</li>
           <li>L&apos;indirizzo del dispositivo per le notifiche, se le attivi</li>
         </ul>

@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, expect, it } from "vitest";
 import { activity, area, db, profile, user } from "@/db";
-import { finishActivity, loadArea, ownActivity, setActivityRunning, startActivity } from "@/lib/areas-db";
+import { addSet, finishActivity, loadArea, ownActivity, pastWorkouts, removeSet, setActivityRunning, startActivity } from "@/lib/areas-db";
+import { parseSheet } from "@/lib/gym";
 import { addDays, localNow, weekday } from "@/lib/time";
 
 const { day: today } = localNow(new Date(), "Europe/Rome");
@@ -69,4 +70,24 @@ it("nato a orario passato non è un salto, ma se lo fai conta", async () => {
   await db.update(activity).set({ runningSince: hourAgo() });
   await finishActivity("a", id);
   expect((await loadArea("a", "palestra", addDays(today, 1)))!.streak).toBe(1);
+});
+
+it("con la scheda: serie segnate una volta sola, chiusura solo se bastano, poi tocca all'allenamento dopo", async () => {
+  await gym({ sheet: parseSheet("A\nPanca 2x8\nB\nSquat 3x5").workouts });
+  const id = await startActivity("a", "palestra", today);
+  await db.update(activity).set({ runningSince: hourAgo() });
+  await expect(finishActivity("a", id)).rejects.toThrow("Mancano 2 serie");
+  const set = { kg: 60, reps: 8 };
+  await Promise.all([addSet("a", id, 0, 0, set), addSet("a", id, 0, 0, set)]);
+  expect((await ownActivity("a", id)).log![0]!.done).toEqual([set]);
+  await addSet("a", id, 0, 1, set);
+  await removeSet("a", id, 0, 2);
+  await expect(finishActivity("a", id)).rejects.toThrow("Manca una serie");
+  await addSet("a", id, 0, 1, { kg: 62.5, reps: 6 });
+  await expect(addSet("b", id, 0, 2, set)).rejects.toThrow("non trovato");
+  await expect(addSet("a", id, 5, 0, set)).rejects.toThrow("Esercizio non trovato");
+  await finishActivity("a", id);
+  await expect(addSet("a", id, 0, 2, set)).rejects.toThrow("già chiuso");
+  expect(await pastWorkouts("a", "palestra")).toMatchObject([{ day: today, log: [{ name: "Panca", done: [set, { kg: 62.5, reps: 6 }] }] }]);
+  expect((await loadArea("a", "palestra", today))!.next!.name).toBe("B");
 });

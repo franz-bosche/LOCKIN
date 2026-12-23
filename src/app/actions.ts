@@ -1,19 +1,20 @@
 "use server";
 
-import { and, asc, count, desc, eq, gt, gte, isNull, lt, lte, ne, sql } from "drizzle-orm";
+import { and, asc, count as rows, desc, eq, gt, gte, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { fsrs, Rating, type Card, type Grade } from "ts-fsrs";
 import { z } from "zod";
 import { aiConnection, area, db, dayLog, exam, flashcard, material, pause, profile, pushSubscription, task, topic, user } from "@/db";
-import { finishActivity, loadArea, setActivityRunning, startActivity } from "@/lib/areas-db";
+import { addSet, finishActivity, loadArea, removeSet, saveSheet, setActivityRunning, startActivity } from "@/lib/areas-db";
 import { testKey } from "@/lib/ai/client";
 import { saveConnection } from "@/lib/ai/connection";
 import { AiError } from "@/lib/ai/errors";
 import { isProvider } from "@/lib/ai/providers";
 import { auth } from "@/lib/auth";
 import { UserError } from "@/lib/errors";
+import { parseSheet } from "@/lib/gym";
 import { isPushEndpoint, pushTo } from "@/lib/notify/push";
 import { startSimulation } from "@/lib/simulation-db";
 import { EARLY_CARRIED } from "@/lib/streak";
@@ -148,7 +149,7 @@ export async function createExam(input: { name: string; date: string }): Promise
     if (data.date > addDays(m.today, 730)) throw new UserError("La data è troppo lontana.");
     id = await db.transaction(async (tx) => {
       await tx.select({ userId: profile.userId }).from(profile).where(eq(profile.userId, m.userId)).for("update");
-      const [have] = await tx.select({ n: count() }).from(exam).where(eq(exam.userId, m.userId));
+      const [have] = await tx.select({ n: rows() }).from(exam).where(eq(exam.userId, m.userId));
       if (have!.n >= MAX_EXAMS) throw new UserError(`Hai già ${MAX_EXAMS} esami. Elimina quelli che non ti servono più.`);
       const [e] = await tx.insert(exam).values({ userId: m.userId, ...data }).returning({ id: exam.id });
       return e!.id;
@@ -347,6 +348,52 @@ export async function removeGym(): Promise<Result> {
   });
   if (r.error) return r;
   redirect("/oggi");
+}
+
+export async function saveGymSheet(text: string): Promise<Result> {
+  const m = await member();
+  const r = await attempt(async () => {
+    const { workouts, error } = parseSheet(z.string().max(10_000, "La scheda è troppo lunga.").parse(text));
+    if (error) throw new UserError(error);
+    await saveSheet(m.userId, "palestra", workouts);
+    revalidatePath("/", "layout");
+  });
+  if (r.error) return r;
+  redirect("/palestra");
+}
+
+export async function removeGymSheet(): Promise<Result> {
+  const m = await member();
+  const r = await attempt(async () => {
+    await saveSheet(m.userId, "palestra", null);
+    revalidatePath("/", "layout");
+  });
+  if (r.error) return r;
+  redirect("/palestra");
+}
+
+const count = z.number().int().min(0).max(20);
+
+export async function logSet(id: string, index: number, done: number, set: { kg: number; reps: number }): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const data = z
+      .object({
+        kg: z.number("Scrivi il peso in numeri.").min(0, "Il peso non può essere negativo.").max(600, "Controlla il peso."),
+        reps: z.number("Scrivi quante ne hai fatte.").int("Scrivi un numero intero.").min(1, "Scrivi quante ne hai fatte.").max(999, "Controlla il numero."),
+      })
+      .parse(set);
+    await addSet(m.userId, id, count.parse(index), count.parse(done), { kg: Math.round(data.kg * 100) / 100, reps: data.reps });
+    revalidatePath(`/allenamento/${id}`);
+  });
+}
+
+export async function undoSet(id: string, index: number, done: number): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await removeSet(m.userId, id, count.parse(index), count.parse(done));
+    revalidatePath(`/allenamento/${id}`);
+  });
 }
 
 export async function beginWorkout(): Promise<Result> {

@@ -1,7 +1,8 @@
 import "server-only";
-import { and, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull } from "drizzle-orm";
 import { activity, area, db, pause, type AreaKind } from "@/db";
 import { areaToday, closeArea } from "./areas";
+import { MAX_SETS, missingSets, nextWorkout, startLog, type LoggedSet, type PastWorkout, type Workout } from "./gym";
 import { UserError } from "./errors";
 import { requiredSeconds } from "./streak";
 import { elapsedSeconds } from "./study";
@@ -22,8 +23,58 @@ export async function loadArea(userId: string, kind: AreaKind, today: Day, now =
     .from(activity)
     .where(and(eq(activity.userId, userId), eq(activity.kind, kind), gte(activity.day, a.openFrom < today ? a.openFrom : today)));
   const late = rows.find((r) => r.day < today && r.status === "attiva") ?? null;
-  return { ...a, state: areaToday(a, today), activity: rows.find((r) => r.day === today) ?? null, late };
+  const next = nextWorkout(a.sheet, a.sheet ? await lastWorkout(db, userId, kind) : null);
+  return { ...a, next, state: areaToday(a, today), activity: rows.find((r) => r.day === today) ?? null, late };
 }
+
+async function lastWorkout(tx: Pick<typeof db, "select">, userId: string, kind: AreaKind) {
+  const [last] = await tx
+    .select({ workout: activity.workout })
+    .from(activity)
+    .where(and(eq(activity.userId, userId), eq(activity.kind, kind), eq(activity.status, "fatto"), isNotNull(activity.workout)))
+    .orderBy(desc(activity.day))
+    .limit(1);
+  return last?.workout ?? null;
+}
+
+/** Gli allenamenti chiusi con le serie segnate, dal più recente. */
+export async function pastWorkouts(userId: string, kind: AreaKind, limit = 100): Promise<PastWorkout[]> {
+  const rows = await db
+    .select({ day: activity.day, log: activity.log })
+    .from(activity)
+    .where(and(eq(activity.userId, userId), eq(activity.kind, kind), eq(activity.status, "fatto"), isNotNull(activity.log)))
+    .orderBy(desc(activity.day))
+    .limit(limit);
+  return rows.map((r) => ({ day: r.day, log: r.log! }));
+}
+
+export async function saveSheet(userId: string, kind: AreaKind, sheet: Workout[] | null) {
+  const [saved] = await db.update(area).set({ sheet }).where(and(eq(area.userId, userId), eq(area.kind, kind))).returning({ kind: area.kind });
+  if (!saved) throw new UserError("Prima scegli i giorni.");
+}
+
+/** Segna o toglie una serie. `count` è quante ne vedeva chi ha premuto: un doppio tocco non ne segna due. */
+async function changeSets(userId: string, id: string, index: number, count: number, change: (done: LoggedSet[]) => LoggedSet[]) {
+  await db.transaction(async (tx) => {
+    const own = and(eq(activity.id, id), eq(activity.userId, userId));
+    const [row] = await tx.select().from(activity).where(own).for("update");
+    if (!row) throw new UserError("Allenamento non trovato.", 404);
+    if (row.status !== "attiva") throw new UserError("Questo allenamento è già chiuso.");
+    const exercise = row.log?.[index];
+    if (!exercise) throw new UserError("Esercizio non trovato.", 404);
+    if (exercise.done.length !== count) return;
+    const log = row.log!.map((e, i) => (i === index ? { ...e, done: change(e.done) } : e));
+    await tx.update(activity).set({ log }).where(own);
+  });
+}
+
+export const addSet = (userId: string, id: string, index: number, count: number, set: LoggedSet) =>
+  changeSets(userId, id, index, count, (done) => {
+    if (done.length >= MAX_SETS) throw new UserError(`Al massimo ${MAX_SETS} serie per esercizio.`);
+    return [...done, set];
+  });
+
+export const removeSet = (userId: string, id: string, index: number, count: number) => changeSets(userId, id, index, count, (done) => done.slice(0, -1));
 
 async function closeDays(userId: string, kind: AreaKind, today: Day, now: Date) {
   return db.transaction(async (tx) => {
@@ -64,7 +115,11 @@ export async function startActivity(userId: string, kind: AreaKind, today: Day) 
     if (areaToday(a, today) === "riposo") throw new UserError("Oggi è riposo. Serve anche quello.");
     await stopStudyTimers(tx, userId);
     if (a.openFrom > today) await tx.update(area).set({ openFrom: today }).where(own);
-    const [created] = await tx.insert(activity).values({ userId, kind, day: today, minutes: a.minutes, runningSince: new Date() }).returning({ id: activity.id });
+    const workout = nextWorkout(a.sheet, a.sheet ? await lastWorkout(tx, userId, kind) : null);
+    const [created] = await tx
+      .insert(activity)
+      .values({ userId, kind, day: today, minutes: a.minutes, runningSince: new Date(), ...(workout && { workout: workout.name, log: startLog(workout) }) })
+      .returning({ id: activity.id });
     return created!.id;
   });
 }
@@ -85,6 +140,8 @@ export async function finishActivity(userId: string, id: string) {
   if (row.status === "saltato") throw new UserError("Quel giorno è già chiuso.");
   const seconds = elapsedSeconds(row);
   if (seconds < requiredSeconds(row.minutes, false)) throw new UserError("È troppo presto per chiuderlo.");
+  const missing = missingSets(row.log);
+  if (missing) throw new UserError(missing === 1 ? "Manca una serie da segnare." : `Mancano ${missing} serie da segnare.`);
   await db
     .update(activity)
     .set({ status: "fatto", seconds, runningSince: null, endedAt: new Date() })
