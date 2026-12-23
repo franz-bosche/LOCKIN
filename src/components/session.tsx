@@ -121,7 +121,7 @@ export function Exam({ sessionId, questions }: { sessionId: string; questions: s
         <p className="max-w-[46ch] text-soft">Rispondi senza guardare gli appunti. Con due risposte giuste su tre è chiusa, altrimenti si ripassa.</p>
       </div>
       {questions.map((q, i) => (
-        <label key={q} className="block">
+        <label key={`${i}-${q}`} className="block">
           <span className="heading mb-3 block">
             <Line text={q} />
           </span>

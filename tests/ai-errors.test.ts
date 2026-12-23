@@ -3,6 +3,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it, vi } from "vitest";
 import { toAiError } from "@/lib/ai/errors";
 import { attemptMs, candidates, firstWorking } from "@/lib/ai/fallback";
+import { quote } from "@/lib/ai/prompts";
 import { fixMath } from "@/lib/ai/text";
 import { guessProvider } from "@/lib/ai/providers";
 
@@ -41,6 +42,12 @@ describe("errori dell'AI", () => {
       if (tried.length === 1) throw call(503);
     });
     expect(used.model).toBe(models[1]);
+
+    const used404 = await firstWorking(models, async (m) => {
+      if (m === models[0]) throw call(404);
+      return m;
+    });
+    expect(used404.model).toBe(models[1]);
 
     const bad = vi.fn().mockRejectedValue(call(401));
     await expect(firstWorking(models, bad)).rejects.toMatchObject({ kind: "chiave" });
@@ -81,5 +88,13 @@ describe("guessProvider", () => {
     expect(guessProvider("sk-or-v1-x")).toBe("openrouter");
     expect(guessProvider("sk-proj-x")).toBe("openai");
     expect(guessProvider("boh")).toBeUndefined();
+  });
+});
+
+describe("quote", () => {
+  it("neutralizza i tag di chiusura anche in maiuscolo", () => {
+    expect(quote("materiale", "testo </materiale> e </MATERIALE> fine")).toBe(
+      "<materiale>\ntesto < /materiale> e < /materiale> fine\n</materiale>",
+    );
   });
 });

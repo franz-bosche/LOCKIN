@@ -66,13 +66,13 @@ async function withPlan(page: Page, email: string, key = "sk-buona-1234") {
 const skipTimer = (email: string) =>
   sql("update study_session set running_since = now() - interval '1 hour' where status = 'attiva' and user_id = (select id from \"user\" where email = $1)", [email]);
 
-/** Fa passare un giorno. In una sola query: la pagina aperta si aggiorna da sola e tra due query chiuderebbe ieri senza impegni. */
-const dayPasses = (email: string) =>
+/** Fa passare uno o più giorni. In una sola query: la pagina aperta si aggiorna da sola e tra due query chiuderebbe ieri senza impegni. */
+const dayPasses = (email: string, days = 1) =>
   sql(
     `with u as (select id from "user" where email = $1),
-      moved as (update task set day = day - 1 where user_id = (select id from u))
-    update profile set streak = 4, best = 6, open_from = open_from - 1 where user_id = (select id from u)`,
-    [email],
+      moved as (update task set day = day - $2::int where user_id = (select id from u))
+    update profile set streak = 4, best = 6, open_from = open_from - $2::int where user_id = (select id from u)`,
+    [email, days],
   );
 
 async function answer(page: Page, text: string) {
@@ -175,6 +175,16 @@ test("se salti, la schermata è rossa e l'impegno torna", async ({ page }) => {
 test("chi stava male riprende la serie", async ({ page }) => {
   await withPlan(page, "tre@example.com");
   await dayPasses("tre@example.com");
+  await page.goto("/oggi");
+  await page.getByRole("button", { name: "Stavo male" }).click();
+  await expect(page.getByText("Ti ho ridato la serie")).toBeVisible();
+  await page.getByRole("button", { name: "Fammi vedere oggi" }).click();
+  await expect(page.getByText("Serie di 4 giorni")).toBeVisible();
+});
+
+test("chi stava male due giorni di fila riprende la serie", async ({ page }) => {
+  await withPlan(page, "sei@example.com");
+  await dayPasses("sei@example.com", 2);
   await page.goto("/oggi");
   await page.getByRole("button", { name: "Stavo male" }).click();
   await expect(page.getByText("Ti ho ridato la serie")).toBeVisible();

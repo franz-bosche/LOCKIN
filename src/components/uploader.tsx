@@ -31,12 +31,14 @@ export function Uploader({ examId, connected }: { examId: string; connected: boo
           } catch {
             throw new Error("Il PDF è protetto o rovinato e non si apre.");
           }
-          if (pages.join("").length < pages.length * 20) throw new Error("È una scansione senza testo. Carica le foto delle pagine che ti servono.");
+          if (!pages.length || pages.join("").length < pages.length * 20) throw new Error("È una scansione senza testo. Carica le foto delle pagine che ti servono.");
           await save(file.name, "pdf", pages);
         } else if (isText(file)) {
           setStatus(`Leggo ${file.name}`);
           const text = await file.text();
-          await save(file.name, "testo", text.match(/[\s\S]{1,3000}/g) ?? []);
+          const pages = text.match(/[\s\S]{1,3000}/g) ?? [];
+          if (!pages.some((p) => p.trim())) throw new Error("In questo file non c'è testo da leggere.");
+          await save(file.name, "testo", pages);
         } else if (file.type.startsWith("image/")) photos.push(file);
         else throw new Error("Formato non supportato. Usa PDF, foto o testo.");
       } catch (e) {
