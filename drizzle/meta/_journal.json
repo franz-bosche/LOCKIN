@@ -22,6 +22,13 @@
       "when": 1798042854374,
       "tag": "0002_bouncy_bushwacker",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798055662115,
+      "tag": "0003_sparkling_bruce_banner",
+      "breakpoints": true
     }
   ]
 }

@@ -14,6 +14,7 @@ import { buildCalendar, buildExamProgress, buildWeeklyHours } from "./progress";
 import { EARLY_CARRIED, isEarly, PASS_MARK, QUESTIONS_PER_CHECK, requiredSeconds, sortTasks } from "./streak";
 import { addDays, daysBetween, localNow, weekday, type Day } from "./time";
 import { buildWeakSpots } from "./weak-spots";
+import { MAX_STRETCH_SECONDS, stopActivityTimers } from "./timers";
 
 export type Member = { userId: string; today: Day; minutes: number; weekly: number[] };
 
@@ -25,7 +26,6 @@ const SPLIT_MS = 270_000;
 /** Le flashcard restano fuori dal ripasso finché l'argomento non è stato studiato. */
 export const NOT_STARTED = new Date("9999-01-01T00:00:00Z");
 const PREPARING_TIMEOUT_MS = 5 * 60_000;
-const MAX_STRETCH_SECONDS = 3 * 3600;
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(n)));
 
@@ -421,6 +421,7 @@ export async function startSession(userId: string, taskId: string) {
     const open = previous.find((s) => s.status === "attiva" || s.status === "domande");
     if (open) return open.id;
 
+    await stopActivityTimers(tx, userId);
     // Una sessione in corso su un altro impegno viene annullata; una ferma alle domande resta in attesa.
     await tx
       .update(studySession)
@@ -437,6 +438,7 @@ export async function startSession(userId: string, taskId: string) {
 export async function setRunning(userId: string, sessionId: string, running: boolean) {
   const { session: s } = await ownSession(userId, sessionId);
   if (s.status !== "attiva" || Boolean(s.runningSince) === running) return;
+  if (running) await stopActivityTimers(db, userId);
   await db
     .update(studySession)
     .set(running ? { runningSince: new Date() } : { seconds: elapsedSeconds(s), runningSince: null })
