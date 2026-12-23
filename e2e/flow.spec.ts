@@ -490,4 +490,30 @@ test("simulazione d'esame: avvia, il timer continua dopo reload, consegna, voto 
   // Sulla pagina dell'esame compare la simulazione passata con il voto.
   await page.goto(examUrl);
   await expect(page.getByRole("link", { name: /23\/30/ })).toBeVisible();
+
+  // Seconda simulazione: cade la rete su salvataggio e consegna, poi si riprova senza perdere le risposte scritte.
+  await page.getByRole("button", { name: "Avvia simulazione (45 min)" }).click();
+  await expect(page).toHaveURL(/\/simulazione\//);
+  await expect(page.getByRole("timer")).toBeVisible();
+
+  await page.route("**/api/simulazione/salva", (route) => route.abort());
+  let failedOnce = false;
+  await page.route("**/api/ai/simulazione", (route) => {
+    if (!failedOnce) {
+      failedOnce = true;
+      return route.abort();
+    }
+    return route.continue();
+  });
+
+  const retryBoxes = await page.getByRole("textbox").all();
+  expect(retryBoxes).toHaveLength(6);
+  for (const box of retryBoxes) await box.fill("giusto");
+  await page.getByRole("button", { name: "Consegna simulazione" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+
+  await page.unroute("**/api/simulazione/salva");
+  await page.unroute("**/api/ai/simulazione");
+  await page.getByRole("button", { name: "Riprova la correzione" }).click();
+  await expect(page.getByRole("heading", { name: "30/30" })).toBeVisible({ timeout: 15_000 });
 });

@@ -45,14 +45,24 @@ export function SimulationRunner({
   answersRef.current = answers;
   const draftKey = `lockin:sim:${simulationId}`;
 
-  // Ripristina bozza locale solo se la simulazione è ancora attiva e non scaduta.
+  // Ripristina la bozza locale solo se è più recente di quella sul server (rev > initialRev), e la invia subito al server.
   useEffect(() => {
     if (status !== "attiva" || remainingSeconds <= 0) return;
     try {
-      const raw = JSON.parse(localStorage.getItem(draftKey) ?? "null");
-      if (Array.isArray(raw) && raw.length === questions.length) {
-        const merged = initialAnswers.map((srv, i) => (String(raw[i] ?? "").length > srv.length ? String(raw[i]) : srv));
-        setAnswers(merged);
+      const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null") as { rev?: unknown; answers?: unknown } | null;
+      if (
+        saved &&
+        typeof saved.rev === "number" &&
+        saved.rev > initialRev &&
+        Array.isArray(saved.answers) &&
+        saved.answers.length === questions.length
+      ) {
+        const localAnswers = saved.answers.map(String);
+        revRef.current = saved.rev;
+        setAnswers(localAnswers);
+        void postJson("/api/simulazione/salva", { simulationId, answers: localAnswers, rev: saved.rev }).then((r) => {
+          if (!r.error) setSavedNote("Risposte salvate.");
+        });
       }
     } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -70,7 +80,7 @@ export function SimulationRunner({
         ...(withAnswers ? { answers: withAnswers } : {}),
       });
       if (r.error) {
-        setError(`${r.error} Le risposte sono salvate.`);
+        setError(`${r.error} Le risposte restano in questa pagina: riprova la correzione.`);
         setBusy(false);
         return;
       }
@@ -111,14 +121,14 @@ export function SimulationRunner({
   function write(index: number, value: string) {
     if (locked) return;
     const next = answers.map((a, i) => (i === index ? value : a));
+    const rev = ++revRef.current;
     setAnswers(next);
     setSavedNote("");
     try {
-      localStorage.setItem(draftKey, JSON.stringify(next));
+      localStorage.setItem(draftKey, JSON.stringify({ rev, answers: next }));
     } catch {}
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(async () => {
-      const rev = ++revRef.current;
       const r = await postJson("/api/simulazione/salva", { simulationId, answers: next, rev });
       if (!r.error) setSavedNote("Risposte salvate.");
     }, 700);
@@ -168,7 +178,7 @@ export function SimulationRunner({
             Consegna simulazione
           </Button>
         ) : (
-          <Button type="button" busy={busy && "Correggo la simulazione"} onClick={() => void grade()}>
+          <Button type="button" busy={busy && "Correggo la simulazione"} onClick={() => void grade(answersRef.current)}>
             Riprova la correzione
           </Button>
         )}
