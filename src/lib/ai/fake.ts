@@ -90,6 +90,8 @@ function reply(prompt: string) {
       photoNote: "Appunti scritti a mano.",
     });
   }
+  if (prompt.includes("Dividi il traguardo"))
+    return JSON.stringify({ stages: [{ title: "Suonare tre accordi senza fermarsi", hours: 4 }, { title: "Suonare la strofa a tempo", hours: 6 }] });
   if (prompt.includes("Crea una scheda"))
     return JSON.stringify({
       workouts: [

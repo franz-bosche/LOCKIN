@@ -76,6 +76,12 @@ export default async function Settings() {
           </>
         )}
       </Section>
+      <Section title="Hobby">
+        <p className="max-w-[50ch]">Ore fisse a settimana, o un traguardo diviso in tappe.</p>
+        <ButtonLink href="/hobby" kind="secondary">
+          Vai agli hobby
+        </ButtonLink>
+      </Section>
       <Section title={profile.study ? "Orari di studio" : "Aggiungi lo studio"}>
         <ScheduleForm mode="modifica" initial={{ mainTime: profile.mainTime, weekly: profile.study ? profile.weekly : [120, 120, 120, 120, 120, 180, 0] }} />
       </Section>

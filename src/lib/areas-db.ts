@@ -6,7 +6,7 @@ import { MAX_SETS, missingSets, nextWorkout, startLog, type LoggedSet, type Past
 import { UserError } from "./errors";
 import { requiredSeconds } from "./streak";
 import { elapsedSeconds } from "./study";
-import { stopStudyTimers } from "./timers";
+import { stopTimers } from "./timers";
 import { addDays, daysBetween, type Day } from "./time";
 
 /** Un allenamento iniziato la sera può finire dopo mezzanotte: per qualche ora il suo giorno resta aperto. */
@@ -136,7 +136,7 @@ export async function startActivity(userId: string, kind: AreaKind, today: Day) 
     const [open] = await tx.select().from(activity).where(and(eq(activity.userId, userId), eq(activity.kind, kind), eq(activity.day, today)));
     if (open) return open.id;
     if (areaToday(a, today) === "riposo") throw new UserError("Oggi è riposo. Serve anche quello.");
-    await stopStudyTimers(tx, userId);
+    await stopTimers(tx, userId);
     if (a.openFrom > today) await tx.update(area).set({ openFrom: today }).where(own);
     const near = await nearExam(tx, userId, today);
     const workout = nextWorkout(a.sheet, a.sheet ? await lastWorkout(tx, userId, kind) : null);
@@ -151,7 +151,7 @@ export async function startActivity(userId: string, kind: AreaKind, today: Day) 
 export async function setActivityRunning(userId: string, id: string, running: boolean) {
   const row = await ownActivity(userId, id);
   if (row.status !== "attiva" || Boolean(row.runningSince) === running) return;
-  if (running) await stopStudyTimers(db, userId);
+  if (running) await stopTimers(db, userId);
   await db
     .update(activity)
     .set(running ? { runningSince: new Date() } : { seconds: elapsedSeconds(row), runningSince: null })

@@ -5,7 +5,7 @@ import { Button, Field, Notice } from "./ui";
 
 const DAYS = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
 
-export function GymForm({ initial, active }: { initial: { days: number[]; time: string; minutes: number }; active: boolean }) {
+export function GymForm({ initial, active, thenHobby = false }: { initial: { days: number[]; time: string; minutes: number }; active: boolean; thenHobby?: boolean }) {
   const [days, setDays] = useState(initial.days);
   const [time, setTime] = useState(initial.time);
   const [minutes, setMinutes] = useState(String(initial.minutes));
@@ -15,7 +15,7 @@ export function GymForm({ initial, active }: { initial: { days: number[]; time: 
   function submit(e: FormEvent) {
     e.preventDefault();
     start(async () => {
-      const r = await saveGym({ days, time, minutes: Number(minutes) });
+      const r = await saveGym({ days, time, minutes: Number(minutes), thenHobby });
       setMessage(r?.error ? { error: r.error } : { ok: true });
     });
   }

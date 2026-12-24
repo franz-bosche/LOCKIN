@@ -1,20 +1,18 @@
 import "server-only";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
-import { activity, db, studySession } from "@/db";
+import { activity, db, hobbySession, studySession } from "@/db";
 
 export const MAX_STRETCH_SECONDS = 3 * 3600;
 
 type Writer = Pick<typeof db, "update">;
 
-/** Un timer alla volta: lo stesso tempo non può valere sia come studio sia come allenamento. */
-export const stopStudyTimers = (tx: Writer, userId: string) =>
-  tx
-    .update(studySession)
-    .set({ seconds: sql`${studySession.seconds} + least(${MAX_STRETCH_SECONDS}::int, greatest(0, floor(extract(epoch from now() - ${studySession.runningSince}))))::int`, runningSince: null })
-    .where(and(eq(studySession.userId, userId), eq(studySession.status, "attiva"), isNotNull(studySession.runningSince)));
+const stopped = (t: typeof studySession | typeof activity | typeof hobbySession) => ({
+  seconds: sql`${t.seconds} + least(${MAX_STRETCH_SECONDS}::int, greatest(0, floor(extract(epoch from now() - ${t.runningSince}))))::int`,
+  runningSince: null,
+});
 
-export const stopActivityTimers = (tx: Writer, userId: string) =>
-  tx
-    .update(activity)
-    .set({ seconds: sql`${activity.seconds} + least(${MAX_STRETCH_SECONDS}::int, greatest(0, floor(extract(epoch from now() - ${activity.runningSince}))))::int`, runningSince: null })
-    .where(and(eq(activity.userId, userId), eq(activity.status, "attiva"), isNotNull(activity.runningSince)));
+/** Un timer alla volta: lo stesso tempo non può valere per due cose. Ferma tutti quelli in corso. */
+export async function stopTimers(tx: Writer, userId: string) {
+  for (const t of [studySession, activity, hobbySession] as const)
+    await tx.update(t).set(stopped(t)).where(and(eq(t.userId, userId), eq(t.status, "attiva"), isNotNull(t.runningSince)));
+}

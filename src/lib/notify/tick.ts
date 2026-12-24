@@ -4,6 +4,7 @@ import { activity, db, dayLog, exam, notification, pause, profile, studySession,
 import { loadArea } from "../areas-db";
 import { closeUserDays } from "../days";
 import { baseUrl, emailEnabled } from "../env";
+import { loadHobbies } from "../hobby-db";
 import { isEarly } from "../streak";
 import { tasksForToday } from "../study";
 import { addDays, localNow } from "../time";
@@ -32,7 +33,7 @@ async function remind(row: Row, now: Date, send: Deliver) {
   const { day, minutes } = localNow(now, timeZone);
   const p = row.profile.openFrom < day ? ((await closeUserDays(userId, day)) ?? row.profile) : row.profile;
 
-  const [tasks, pauses, sessions, yesterday, exams, gym, [gymYesterday]] = await Promise.all([
+  const [tasks, pauses, sessions, yesterday, exams, gym, hobbies, [gymYesterday]] = await Promise.all([
     tasksForToday(userId, day),
     db.select({ id: pause.id }).from(pause).where(and(eq(pause.userId, userId), lte(pause.from, day), gte(pause.to, day))),
     db
@@ -42,6 +43,7 @@ async function remind(row: Row, now: Date, send: Deliver) {
     db.select({ outcome: dayLog.outcome }).from(dayLog).where(and(eq(dayLog.userId, userId), eq(dayLog.day, addDays(day, -1)))),
     db.select({ name: exam.name }).from(exam).where(and(eq(exam.userId, userId), eq(exam.date, day))),
     loadArea(userId, "palestra", day, now),
+    loadHobbies(userId, day),
     db
       .select({ status: activity.status })
       .from(activity)
@@ -60,6 +62,7 @@ async function remind(row: Row, now: Date, send: Deliver) {
     examToday: exams[0]?.name ?? null,
     gym: gymDue ? { title: gym.activity?.workout ?? gym.next?.name ?? "Allenamento", time: gym.time, started: Boolean(gym.activity) } : null,
     gymSkipped: gym && gymYesterday?.status === "saltato" ? { recoverOn: gym.recoverOn } : null,
+    hobbies: hobbies.filter((h) => h.missing > 0),
   });
   // Uno per volta: se il primo è già partito in un giro precedente, si passa al successivo.
   for (const reminder of reminders) {

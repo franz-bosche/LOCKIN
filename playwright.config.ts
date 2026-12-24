@@ -14,12 +14,17 @@ const env = {
   LOCKIN_MAIL_DIR: ".dev/mail-test",
 };
 
+// Dopo le 23 il piano non mette più niente per oggi, e le prove che studiano "oggi" fallirebbero.
+// Il browser sta quindi in un fuso dove adesso è mattina, con la stessa data di UTC.
+const offset = Math.max(-12, 9 - new Date().getUTCHours());
+const timezoneId = `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}`;
+
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
   workers: 3,
   timeout: 60_000,
-  use: { baseURL: env.BETTER_AUTH_URL, locale: "it-IT", timezoneId: "Europe/Rome", viewport: { width: 390, height: 844 } },
+  use: { baseURL: env.BETTER_AUTH_URL, locale: "it-IT", timezoneId, viewport: { width: 390, height: 844 } },
   globalSetup: "./tests/db/migrate.ts",
   webServer: { command: `npm run build && npx next start -p ${PORT}`, url: env.BETTER_AUTH_URL, env, timeout: 180_000, reuseExistingServer: !process.env.CI },
 });

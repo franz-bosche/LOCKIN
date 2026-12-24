@@ -6,7 +6,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { fsrs, Rating, type Card, type Grade } from "ts-fsrs";
 import { z } from "zod";
-import { aiConnection, area, db, dayLog, exam, flashcard, material, pause, profile, pushSubscription, task, topic, user } from "@/db";
+import { aiConnection, area, db, hobby, dayLog, exam, flashcard, material, pause, profile, pushSubscription, task, topic, user } from "@/db";
 import { addSet, finishActivity, loadArea, removeSet, saveSheet, setActivityRunning, startActivity } from "@/lib/areas-db";
 import { testKey } from "@/lib/ai/client";
 import { saveConnection } from "@/lib/ai/connection";
@@ -15,6 +15,8 @@ import { isProvider } from "@/lib/ai/providers";
 import { auth } from "@/lib/auth";
 import { UserError } from "@/lib/errors";
 import { parseSheet } from "@/lib/gym";
+import { parseStages } from "@/lib/hobby";
+import { closeStage, countAreas, createHobby, finishHobbySession, FULL, loadHobbies, MAX_AREAS, ownHobby, saveStages, setHobbyRunning, startHobby } from "@/lib/hobby-db";
 import { isPushEndpoint, pushTo } from "@/lib/notify/push";
 import { startSimulation } from "@/lib/simulation-db";
 import { EARLY_CARRIED } from "@/lib/streak";
@@ -54,11 +56,11 @@ const scheduleSchema = z.object({
 
 // --- Profilo ---
 
-export async function createProfile(input: { adult: boolean; timeZone: string; mainTime: string; weekly: number[]; study: boolean; gym: boolean }): Promise<Result> {
+export async function createProfile(input: { adult: boolean; timeZone: string; mainTime: string; weekly: number[]; study: boolean; gym: boolean; hobby: boolean }): Promise<Result> {
   const u = await requireUser();
   const r = await attempt(async () => {
     if (input.adult !== true) throw new UserError("Lock In è solo per maggiorenni.");
-    if (!input.study && !input.gym) throw new UserError("Scegli almeno una cosa da tenere sotto controllo.");
+    if (!input.study && !input.gym && !input.hobby) throw new UserError("Scegli almeno una cosa da tenere sotto controllo.");
     const s = input.study ? scheduleSchema.parse(input) : { mainTime: "15:00", weekly: Array<number>(7).fill(0) };
     const timeZone = typeof input.timeZone === "string" && isValidTimeZone(input.timeZone) ? input.timeZone : "Europe/Rome";
     await db
@@ -67,7 +69,7 @@ export async function createProfile(input: { adult: boolean; timeZone: string; m
       .onConflictDoNothing();
   });
   if (r.error) return r;
-  redirect(input.gym ? "/palestra" : "/collega");
+  redirect(input.gym ? `/palestra${input.hobby ? "?poi=hobby" : ""}` : input.hobby ? "/hobby/nuovo" : "/collega");
 }
 
 export async function updateSchedule(input: { mainTime: string; weekly: number[] }): Promise<Result> {
@@ -318,7 +320,7 @@ const gymSchema = z.object({
   minutes: z.number().int().min(20, "Almeno 20 minuti.").max(180, "Al massimo 3 ore."),
 });
 
-export async function saveGym(input: { days: number[]; time: string; minutes: number }): Promise<Result> {
+export async function saveGym(input: { days: number[]; time: string; minutes: number; thenHobby?: boolean }): Promise<Result> {
   const m = await member();
   const { profile: p } = await requireMember();
   let created = false;
@@ -328,6 +330,7 @@ export async function saveGym(input: { days: number[]; time: string; minutes: nu
     if (await loadArea(m.userId, "palestra", m.today)) {
       await db.update(area).set(data).where(and(eq(area.userId, m.userId), eq(area.kind, "palestra")));
     } else {
+      if ((await countAreas(db, m.userId, m.today)) >= MAX_AREAS) throw new UserError(FULL);
       created = true;
       // Se l'orario di oggi è già passato si parte da domani: nessuno comincia con un salto.
       const openFrom = m.minutes < parseTime(data.time) ? m.today : addDays(m.today, 1);
@@ -336,6 +339,7 @@ export async function saveGym(input: { days: number[]; time: string; minutes: nu
     revalidatePath("/", "layout");
   });
   if (r.error || !created) return r;
+  if (input.thenHobby) redirect("/hobby/nuovo");
   const [ai] = await db.select({ provider: aiConnection.provider }).from(aiConnection).where(eq(aiConnection.userId, m.userId));
   redirect(p.study && !ai ? "/collega" : "/oggi");
 }
@@ -418,6 +422,99 @@ export async function endWorkout(id: string): Promise<Result> {
   const m = await member();
   return attempt(async () => {
     await finishActivity(m.userId, id);
+    revalidatePath("/", "layout");
+  });
+}
+
+// --- Hobby ---
+
+const weekly = z.number("Scrivi quante ore.").int().min(30, "Almeno mezz'ora a settimana.").max(40 * 60, "Al massimo 40 ore a settimana.");
+
+export async function addHobby(input: { name: string; goal: string | null; deadline: string | null; weekly: number }): Promise<Result> {
+  const m = await member();
+  const { profile: p } = await requireMember();
+  let id = "";
+  const r = await attempt(async () => {
+    const data = z
+      .object({
+        name: z.string().trim().min(1, "Scrivi che hobby è.").max(60),
+        goal: z.string().trim().min(1, "Scrivi dove vuoi arrivare.").max(300).nullable(),
+        deadline: day.nullable(),
+        weekly,
+      })
+      .parse(input);
+    if (!data.goal) data.deadline = null;
+    if (data.deadline && data.deadline <= m.today) throw new UserError("La scadenza deve essere almeno domani.");
+    id = await createHobby(m.userId, m.today, data);
+    revalidatePath("/", "layout");
+  });
+  if (r.error) return r;
+  const [ai] = await db.select({ provider: aiConnection.provider }).from(aiConnection).where(eq(aiConnection.userId, m.userId));
+  redirect(p.study && !ai ? "/collega" : `/hobby/${id}`);
+}
+
+export async function setHobbyWeekly(id: string, minutes: number): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const value = weekly.parse(minutes);
+    // Le settimane passate si chiudono con le ore di allora.
+    await loadHobbies(m.userId, m.today);
+    await ownHobby(m.userId, id);
+    await db.update(hobby).set({ weekly: value }).where(and(eq(hobby.id, id), eq(hobby.userId, m.userId)));
+    revalidatePath("/", "layout");
+  });
+}
+
+export async function saveHobbyStages(id: string, text: string): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const { stages, error } = parseStages(z.string().max(10_000, "Il testo è troppo lungo.").parse(text));
+    if (error) throw new UserError(error);
+    await saveStages(m.userId, id, stages);
+    revalidatePath("/", "layout");
+  });
+}
+
+export async function closeHobbyStage(id: string, title: string): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await closeStage(m.userId, id, z.string().parse(title), m.today);
+    revalidatePath("/", "layout");
+  });
+}
+
+export async function removeHobby(id: string): Promise<Result> {
+  const m = await member();
+  const r = await attempt(async () => {
+    await db.delete(hobby).where(and(eq(hobby.id, id), eq(hobby.userId, m.userId)));
+    revalidatePath("/", "layout");
+  });
+  if (r.error) return r;
+  redirect("/hobby");
+}
+
+export async function beginHobby(id: string): Promise<Result> {
+  const m = await member();
+  let session = "";
+  const r = await attempt(async () => {
+    session = await startHobby(m.userId, id, m.today);
+  });
+  if (r.error) return r;
+  redirect(`/hobby/sessione/${session}`);
+}
+
+export async function toggleHobby(id: string, running: boolean): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await setHobbyRunning(m.userId, id, running);
+    revalidatePath(`/hobby/sessione/${id}`);
+  });
+}
+
+export async function endHobbySession(id: string): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await finishHobbySession(m.userId, id);
     revalidatePath("/", "layout");
   });
 }

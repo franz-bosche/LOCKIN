@@ -1,4 +1,5 @@
 import type { LoggedExercise, Workout } from "@/lib/gym";
+import type { Stage } from "@/lib/hobby";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -296,6 +297,48 @@ export const activity = pgTable(
     endedAt: at("ended_at"),
   },
   (t) => [uniqueIndex("activity_once_idx").on(t.userId, t.kind, t.day)],
+);
+
+/** Un hobby ha dei minuti da fare ogni settimana. Con un traguardo ha anche le tappe per arrivarci. */
+export const hobby = pgTable(
+  "hobby",
+  {
+    id: id(),
+    userId: userId(),
+    name: text("name").notNull(),
+    goal: text("goal"),
+    deadline: day("deadline"),
+    weekly: integer("weekly").notNull(),
+    stages: jsonb("stages").$type<Stage[]>(),
+    streak: integer("streak").notNull().default(0),
+    best: integer("best").notNull().default(0),
+    /** Primo giorno non ancora chiuso: un lunedì, oppure il giorno in cui è nato. */
+    openFrom: day("open_from").notNull(),
+    finishedOn: day("finished_on"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("hobby_user_idx").on(t.userId)],
+);
+
+export const hobbySession = pgTable(
+  "hobby_session",
+  {
+    id: id(),
+    userId: userId(),
+    hobbyId: text("hobby_id")
+      .notNull()
+      .references(() => hobby.id, { onDelete: "cascade" }),
+    day: day("day").notNull(),
+    stage: text("stage"),
+    status: text("status").$type<"attiva" | "fatto">().notNull().default("attiva"),
+    seconds: integer("seconds").notNull().default(0),
+    runningSince: at("running_since"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("hobby_session_idx").on(t.hobbyId, t.day),
+    uniqueIndex("hobby_session_open_idx").on(t.hobbyId).where(sql`${t.status} = 'attiva'`),
+  ],
 );
 
 export const pushSubscription = pgTable(

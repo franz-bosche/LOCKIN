@@ -12,6 +12,7 @@ const at = (h: number, m: number, over: Partial<Moment> = {}): Moment => ({
   examToday: null,
   gym: null,
   gymSkipped: null,
+  hobbies: [],
   ...over,
 });
 const kind = (m: Moment) => remindersFor(m)[0]?.key.split(":")[0] ?? null;
@@ -72,5 +73,18 @@ describe("avvisi della palestra", () => {
   });
   it("il giorno dell'esame non parla di palestra", () => {
     expect(kinds(at(9, 0, { examToday: "Algoritmi", gymSkipped: { recoverOn: null } }))).toEqual(["esame"]);
+  });
+});
+
+describe("avvisi degli hobby", () => {
+  const hobbies = [{ name: "Chitarra", missing: 90 }];
+  const on = (day: string, h: number, over: Partial<Moment> = {}) => remindersFor(at(h, 30, { open: [], hobbies, day, ...over })).map((r) => r.body);
+  it("solo il venerdì sera e la domenica mattina, se mancano ore", () => {
+    expect(on("2027-01-08", 17)).toEqual(["Chitarra, 1 h 30 min."]);
+    expect(on("2027-01-10", 10)).toEqual(["Chitarra, 1 h 30 min."]);
+    expect(on("2027-01-09", 17)).toEqual([]);
+    expect(on("2027-01-08", 17, { hobbies: [] })).toEqual([]);
+    expect(on("2027-01-08", 17, { paused: true })).toEqual([]);
+    expect(on("2027-01-08", 17, { examToday: "Algoritmi" })).toEqual([]);
   });
 });
