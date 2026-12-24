@@ -7,10 +7,12 @@ import { baseUrl, emailEnabled } from "../env";
 import { loadHobbies } from "../hobby-db";
 import { isEarly } from "../streak";
 import { tasksForToday } from "../study";
-import { addDays, localNow } from "../time";
+import { addDays, localNow, weekday } from "../time";
+import { hasWeek, verdict } from "../week";
+import { loadWeeks } from "../week-db";
 import { reminderFooter, sendMail } from "./email";
 import { pushTo } from "./push";
-import { remindersFor, reminderSubject, type Reminder } from "./reminders";
+import { RECAP_FROM, RECAP_TO, remindersFor, reminderSubject, type Reminder } from "./reminders";
 
 type Row = { profile: typeof profile.$inferSelect; email: string };
 export type Deliver = (row: Row, reminder: Reminder, day: string) => Promise<void>;
@@ -51,6 +53,9 @@ async function remind(row: Row, now: Date, send: Deliver) {
   ]);
 
   const gymDue = gym && (gym.state === "previsto" || gym.state === "recupero") && gym.activity?.status !== "fatto";
+  // Serve solo il lunedì mattina: negli altri giri si evita il lavoro.
+  const recapTime = weekday(day) === 0 && minutes >= RECAP_FROM && minutes < RECAP_TO;
+  const week = recapTime ? await loadWeeks(userId, day, timeZone) : null;
   const reminders = remindersFor({
     day,
     minutes,
@@ -63,6 +68,7 @@ async function remind(row: Row, now: Date, send: Deliver) {
     gym: gymDue ? { title: gym.activity?.workout ?? gym.next?.name ?? "Allenamento", time: gym.time, started: Boolean(gym.activity) } : null,
     gymSkipped: gym && gymYesterday?.status === "saltato" ? { recoverOn: gym.recoverOn } : null,
     hobbies: hobbies.filter((h) => h.missing > 0),
+    recap: week && hasWeek(week.areas) ? verdict(week.areas) : null,
   });
   // Uno per volta: se il primo è già partito in un giro precedente, si passa al successivo.
   for (const reminder of reminders) {

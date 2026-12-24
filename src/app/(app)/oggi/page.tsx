@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionButton } from "@/components/action-button";
 import { GymCard } from "@/components/gym-card";
+import { WeekNote } from "@/components/week-note";
 import { HobbyCards } from "@/components/hobby-cards";
 import { Overview } from "@/components/overview";
 import { Preparer } from "@/components/preparer";
@@ -78,6 +79,11 @@ export default async function Today() {
       <Page>
         <h1 className="title">Oggi</h1>
         <p className="mt-1 text-soft first-letter:uppercase">{formatDay(today)}</p>
+        {(gym || hobbies.length > 0) && (
+          <Link href="/settimana" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
+            La tua settimana
+          </Link>
+        )}
         {paused && <Paused to={paused.to} />}
         {gym ? (
           <GymCard gym={gym} today={today} paused={Boolean(paused)} main />
@@ -96,6 +102,7 @@ export default async function Today() {
           </section>
         )}
         <HobbyCards hobbies={hobbies} paused={Boolean(paused)} main={!gym} />
+        <WeekNote userId={user.id} today={today} timeZone={profile.timeZone} />
         {profile.study && (
           <section className="mt-12 border-t-2 border-line pt-8">
             <h2 className="heading">Nessun esame in programma</h2>
@@ -146,6 +153,9 @@ export default async function Today() {
         {profile.best > 0 && ` Record ${profile.best}.`}{" "}
         <Link href="/progressi" className="font-semibold text-fg underline underline-offset-4">
           Progressi
+        </Link>
+        <Link href="/settimana" className="ml-4 font-semibold text-fg underline underline-offset-4">
+          Settimana
         </Link>
       </p>
 
@@ -238,6 +248,8 @@ export default async function Today() {
           <ActionButton action={startAhead}>Porta avanti e inizia</ActionButton>
         </section>
       )}
+
+      <WeekNote userId={user.id} today={today} timeZone={profile.timeZone} />
 
       {cards > 0 && (
         <section className="mt-10">

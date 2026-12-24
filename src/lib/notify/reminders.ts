@@ -16,6 +16,8 @@ export type Moment = {
   gymSkipped: { recoverOn: Day | null } | null;
   /** Hobby che questa settimana non hanno ancora le loro ore, con i minuti che mancano. */
   hobbies: { name: string; missing: number }[];
+  /** Il lunedì, il giudizio sulla settimana appena chiusa. */
+  recap: string | null;
 };
 export type Reminder = { key: string; title: string; body: string; url: string; email: boolean };
 
@@ -25,6 +27,8 @@ const LATE_TO = 120;
 const EVENING = 21 * 60;
 const MORNING = 8 * 60;
 const QUIET = 23 * 60;
+export const RECAP_FROM = 9 * 60;
+export const RECAP_TO = 13 * 60;
 
 /** Testi già scritti: arrivano anche se l'AI è scollegata e non consumano richieste. Duri con le scuse, mai con la persona. */
 const COPY = {
@@ -85,6 +89,8 @@ export function remindersFor(m: Moment): Reminder[] {
     const list = m.hobbies.map((h) => `${h.name}, ${formatMinutes(h.missing)}`).join("; ");
     push("hobby", wd === 4 ? "Mancano ore da chiudere entro domenica" : "Ultimo giorno per tenere la serie", `${list}.`);
   }
+  if (m.recap && wd === 0 && m.minutes >= RECAP_FROM && m.minutes < RECAP_TO)
+    out.push({ key: `settimana:${m.day}`, title: "Com'è andata la settimana", body: m.recap, url: "/settimana", email: false });
   return out;
 }
 

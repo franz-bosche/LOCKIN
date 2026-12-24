@@ -13,6 +13,7 @@ const at = (h: number, m: number, over: Partial<Moment> = {}): Moment => ({
   gym: null,
   gymSkipped: null,
   hobbies: [],
+  recap: null,
   ...over,
 });
 const kind = (m: Moment) => remindersFor(m)[0]?.key.split(":")[0] ?? null;
@@ -87,4 +88,11 @@ describe("avvisi degli hobby", () => {
     expect(on("2027-01-08", 17, { paused: true })).toEqual([]);
     expect(on("2027-01-08", 17, { examToday: "Algoritmi" })).toEqual([]);
   });
+});
+
+it("il riepilogo arriva solo il lunedì mattina", () => {
+  const on = (day: string, h: number) => remindersFor(at(h, 30, { open: [], recap: "Hai retto lo studio.", day })).map((r) => r.url);
+  expect(on("2027-01-11", 9)).toEqual(["/settimana"]);
+  expect(on("2027-01-11", 14)).toEqual([]);
+  expect(on("2027-01-12", 9)).toEqual([]);
 });

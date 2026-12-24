@@ -3,7 +3,7 @@ import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 
 const ITEMS = [
-  { href: "/oggi", label: "Oggi", also: ["/progressi"], study: false },
+  { href: "/oggi", label: "Oggi", also: ["/progressi", "/settimana"], study: false },
   { href: "/esami", label: "Esami", also: ["/argomento", "/simulazione", "/ripasso"], study: true },
   { href: "/palestra", label: "Palestra", also: [], study: false },
   { href: "/hobby", label: "Hobby", also: [], study: false },
