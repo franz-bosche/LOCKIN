@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Palestra" };
 
 const RULE = "Se salti, la serie va a zero e l'allenamento slitta al primo giorno libero. Mai due nello stesso giorno. Negli ultimi 14 giorni prima di un esame gli allenamenti si accorciano da soli.";
 
-export default async function Gym() {
+export default async function Gym({ searchParams }: PageProps<"/palestra">) {
   const { user, today } = await requireMember();
   const gym = await loadArea(user.id, "palestra", today);
   if (!gym)
@@ -20,7 +20,7 @@ export default async function Gym() {
       <Page>
         <h1 className="title mb-4">Palestra</h1>
         <p className="mb-8 max-w-[50ch] text-soft">{RULE}</p>
-        <GymForm active={false} initial={{ days: [0, 2, 4], time: "18:00", minutes: 60 }} />
+        <GymForm active={false} thenHobby={(await searchParams).poi === "hobby"} initial={{ days: [0, 2, 4], time: "18:00", minutes: 60 }} />
       </Page>
     );
 

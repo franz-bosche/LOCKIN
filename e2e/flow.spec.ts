@@ -780,3 +780,73 @@ test("palestra con scheda: la crea l'AI, si segnano i pesi e si vedono i progres
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   await shot(page, "43-progressi");
 });
+
+test("hobby con un traguardo: tappe dell'AI, timer, tappa chiusa, e tutto nella barra", async ({ page }) => {
+  const email = "hobby@example.com";
+  const user = `(select id from "user" where email = '${email}')`;
+  await withPlan(page, email);
+  const nav = page.getByRole("navigation", { name: "Principale" });
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const name of ["Oggi", "Esami", "Ripasso", "Palestra", "Hobby", "Impostazioni"]) await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
+  await nav.getByRole("link", { name: "Hobby" }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await shot(page, "61-barra-320");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("link", { name: "Aggiungi un hobby" }).click();
+  await page.getByLabel("Che hobby è?").fill("Chitarra");
+  await page.getByLabel(/Dove vuoi arrivare/).fill("Suonare Wonderwall dall'inizio alla fine");
+  await page.getByLabel(/Quante ore a settimana/).fill("tre");
+  await page.getByRole("button", { name: "Comincia" }).click();
+  await expect(page.getByText("Scrivi quante ore.")).toBeVisible();
+  await page.getByLabel(/Quante ore a settimana/).fill("3");
+  await shot(page, "62-nuovo-hobby");
+  await page.getByRole("button", { name: "Comincia" }).click();
+
+  await page.getByLabel(/Da dove parti/).fill("So fare due accordi");
+  await page.getByRole("button", { name: "Dividi in tappe" }).click();
+  await expect(page.getByLabel(/Le tappe da fare/)).toHaveValue("Suonare tre accordi senza fermarsi, 4 h\nSuonare la strofa a tempo, 6 h");
+  await page.getByRole("button", { name: "Salva le tappe" }).click();
+  await expect(page.getByText(/Di questo passo arrivi verso/)).toBeVisible();
+  await expect(page.getByText(/almeno 10 minuti/)).toBeVisible();
+  await sql(`update hobby set open_from = date_trunc('week', open_from)::date where user_id = ${user}`);
+
+  await page.goto("/oggi");
+  const card = page.getByRole("region", { name: "Chitarra" });
+  await expect(card.getByText("0 min su 3 h questa settimana. Mancano 3 h.")).toBeVisible();
+  await shot(page, "63-oggi-hobby");
+  const order = await page.getByRole("heading", { level: 2 }).allTextContents();
+  expect(order.indexOf("Da chiudere entro stasera")).toBeLessThan(order.indexOf("Chitarra"));
+  await card.getByRole("button", { name: "Inizia Chitarra" }).click();
+  await expect(page.getByRole("button", { name: "Metti in pausa" })).toBeVisible();
+  await expect(nav).toHaveCount(0);
+  await sql(`update hobby_session set running_since = now() - interval '3 hours' where user_id = ${user}`);
+  await page.reload();
+  await page.getByRole("button", { name: "Ho finito per oggi" }).click();
+  await expect(page.getByText("Settimana chiusa: 3 h su 3 h.")).toBeVisible();
+  await page.getByRole("link", { name: "Ho raggiunto la tappa" }).click();
+  await page.getByRole("button", { name: "Tappa raggiunta" }).click();
+  await page.getByRole("button", { name: /Tocca ancora/ }).click();
+  await expect(page.getByText(/^Chiusa /)).toBeVisible();
+  await expect(page.getByText("Serie di 1 settimana.")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await shot(page, "64-tappe");
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await expect(nav.getByText("Impostazioni")).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/65-computer.png` });
+});
+
+test("solo un hobby a ore: niente studio, e si comincia subito", async ({ page }) => {
+  await login(page, "sololibero@example.com");
+  await page.getByLabel(/^Studio/).uncheck();
+  await page.getByLabel(/^Hobby/).check();
+  await page.getByLabel("Ho almeno 18 anni").check();
+  await page.getByRole("button", { name: "Continua" }).click();
+  await page.getByLabel("Che hobby è?").fill("Disegno");
+  await page.getByLabel("Voglio solo dedicargli delle ore").check();
+  await expect(page.getByLabel(/Dove vuoi arrivare/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Comincia" }).click();
+  await page.getByRole("button", { name: "Inizia adesso" }).click();
+  await expect(page.getByRole("button", { name: "Ho finito per oggi" })).toBeVisible();
+  await page.goto("/oggi");
+  await expect(page.getByRole("button", { name: "Torna a Disegno" })).toBeVisible();
+});

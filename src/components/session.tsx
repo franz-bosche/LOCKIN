@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { memo, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
-import { endTimer, endWorkout, toggleTimer, toggleWorkout } from "@/app/actions";
+import { endHobbySession, endTimer, endWorkout, toggleHobby, toggleTimer, toggleWorkout } from "@/app/actions";
 import { postJson, shrinkPhoto } from "@/lib/client";
 import { Line } from "./reading";
 import { Button, Notice } from "./ui";
@@ -64,6 +64,20 @@ export function WorkoutTimer({ id, missingSets, ...rest }: { id: string; seconds
       }
       onFinish={() => endWorkout(id)}
       onToggle={() => toggleWorkout(id, !rest.running)}
+    />
+  );
+}
+
+export function HobbyTimer({ id, missing, ...rest }: { id: string; seconds: number; running: boolean; /** Quanto manca alla settimana, già scritto. */ missing: string | null }) {
+  return (
+    <Clock
+      {...rest}
+      required={0}
+      label="Tempo dell'hobby"
+      finish="Ho finito per oggi"
+      status={() => (missing ? `Quando hai iniziato mancavano ${missing} alla settimana.` : "La settimana è già a posto. Questo è in più.")}
+      onFinish={() => endHobbySession(id)}
+      onToggle={() => toggleHobby(id, !rest.running)}
     />
   );
 }

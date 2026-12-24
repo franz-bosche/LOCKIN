@@ -1,4 +1,4 @@
-import { formatDay, parseTime, type Day } from "../time";
+import { formatDay, formatMinutes, parseTime, weekday, type Day } from "../time";
 
 export type Moment = {
   day: Day;
@@ -14,6 +14,8 @@ export type Moment = {
   gym: { title: string; time: string; started: boolean } | null;
   /** L'allenamento saltato ieri e quando si recupera. */
   gymSkipped: { recoverOn: Day | null } | null;
+  /** Hobby che questa settimana non hanno ancora le loro ore, con i minuti che mancano. */
+  hobbies: { name: string; missing: number }[];
 };
 export type Reminder = { key: string; title: string; body: string; url: string; email: boolean };
 
@@ -76,6 +78,12 @@ export function remindersFor(m: Moment): Reminder[] {
       const when = recoverOn ? ` Lo recuperi ${recoverOn === m.day ? "oggi" : formatDay(recoverOn)}.` : "";
       push("palestra-salto", "Ieri niente allenamento", `La serie è a zero.${when}`);
     }
+  }
+  // Le ore degli hobby si contano a settimana: un richiamo il venerdì, quando c'è ancora il weekend, e l'ultimo la domenica.
+  const wd = weekday(m.day);
+  if (m.hobbies.length && !m.examToday && ((wd === 4 && m.minutes >= 17 * 60 && m.minutes < 20 * 60) || (wd === 6 && m.minutes >= 10 * 60 && m.minutes < 13 * 60))) {
+    const list = m.hobbies.map((h) => `${h.name}, ${formatMinutes(h.missing)}`).join("; ");
+    push("hobby", wd === 4 ? "Mancano ore da chiudere entro domenica" : "Ultimo giorno per tenere la serie", `${list}.`);
   }
   return out;
 }

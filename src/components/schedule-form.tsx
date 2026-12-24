@@ -11,6 +11,7 @@ export function ScheduleForm({ initial, mode }: { initial: { mainTime: string; w
   const [weekly, setWeekly] = useState(initial.weekly);
   const [study, setStudy] = useState(true);
   const [gym, setGym] = useState(false);
+  const [hobby, setHobby] = useState(false);
   const [adult, setAdult] = useState(false);
   const [message, setMessage] = useState<{ error?: string; ok?: boolean }>({});
   const [pending, start] = useTransition();
@@ -20,7 +21,7 @@ export function ScheduleForm({ initial, mode }: { initial: { mainTime: string; w
     start(async () => {
       const r =
         mode === "nuovo"
-          ? await createProfile({ adult, study, gym, mainTime, weekly, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+          ? await createProfile({ adult, study, gym, hobby, mainTime, weekly, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
           : await updateSchedule({ mainTime, weekly });
       setMessage(r?.error ? { error: r.error } : { ok: true });
     });
@@ -36,6 +37,7 @@ export function ScheduleForm({ initial, mode }: { initial: { mainTime: string; w
             [
               ["Studio: esami, piano e verifiche", study, setStudy],
               ["Palestra: giorni fissi e allenamenti", gym, setGym],
+              ["Hobby: ore a settimana o un traguardo", hobby, setHobby],
             ] as const
           ).map(([name, on, set]) => (
             <label key={name} className="flex min-h-11 items-center gap-3">

@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionButton } from "@/components/action-button";
 import { GymCard } from "@/components/gym-card";
+import { HobbyCards } from "@/components/hobby-cards";
 import { Overview } from "@/components/overview";
 import { Preparer } from "@/components/preparer";
 import { SkipAnswer } from "@/components/skip-answer";
@@ -11,6 +12,7 @@ import { ButtonLink, DaysLeft, Page } from "@/components/ui";
 import { endPause, startAhead } from "@/app/actions";
 import { aiConnection, db, dayLog, pause } from "@/db";
 import { loadArea } from "@/lib/areas-db";
+import { loadHobbies } from "@/lib/hobby-db";
 import { isEarly } from "@/lib/streak";
 import { dueCardCount, nextTask, startedToday, studyOverview, tasksForToday, upcomingExams, type TodayTask } from "@/lib/study";
 import { addDays, daysBetween, formatDay, formatMinutes, parseTime } from "@/lib/time";
@@ -43,7 +45,7 @@ function Paused({ to }: { to: string }) {
 
 export default async function Today() {
   const { user, profile, today, minutes } = await requireMember();
-  const [exams, tasks, cards, [connection], [skip], [paused], started, gym] = await Promise.all([
+  const [exams, tasks, cards, [connection], [skip], [paused], started, gym, allHobbies] = await Promise.all([
     upcomingExams(user.id, today),
     tasksForToday(user.id, today),
     dueCardCount(user.id),
@@ -57,7 +59,9 @@ export default async function Today() {
     db.select().from(pause).where(and(eq(pause.userId, user.id), lte(pause.from, today), gte(pause.to, today))),
     startedToday(user.id, today, profile.timeZone),
     loadArea(user.id, "palestra", today),
+    loadHobbies(user.id, today),
   ]);
+  const hobbies = allHobbies.filter((h) => !h.finishedOn);
 
   if (skip && !paused) {
     const yesterday = skip.day === addDays(today, -1);
@@ -69,7 +73,7 @@ export default async function Today() {
   }
 
   const exam = exams[0];
-  if (!exam && (gym || !profile.study))
+  if (!exam && (gym || hobbies.length || !profile.study))
     return (
       <Page>
         <h1 className="title">Oggi</h1>
@@ -77,15 +81,21 @@ export default async function Today() {
         {paused && <Paused to={paused.to} />}
         {gym ? (
           <GymCard gym={gym} today={today} paused={Boolean(paused)} main />
-        ) : (
+        ) : hobbies.length ? null : (
           <section className="mt-10">
             <p className="mb-5">Non stai tenendo sotto controllo niente. Da dove riparti?</p>
             <ButtonLink href="/palestra">Aggiungi la palestra</ButtonLink>
-            <ButtonLink href="/impostazioni" kind="plain" className="mt-4">
-              Aggiungi lo studio
-            </ButtonLink>
+            <div className="mt-4 flex flex-wrap gap-x-6">
+              <ButtonLink href="/hobby/nuovo" kind="plain">
+                Aggiungi un hobby
+              </ButtonLink>
+              <ButtonLink href="/impostazioni" kind="plain">
+                Aggiungi lo studio
+              </ButtonLink>
+            </div>
           </section>
         )}
+        <HobbyCards hobbies={hobbies} paused={Boolean(paused)} main={!gym} />
         {profile.study && (
           <section className="mt-12 border-t-2 border-line pt-8">
             <h2 className="heading">Nessun esame in programma</h2>
@@ -176,8 +186,6 @@ export default async function Today() {
         </section>
       ) : null}
 
-      {gym && <GymCard gym={gym} today={today} paused={Boolean(paused)} />}
-
       {!paused && overview && overview.exams.length >= 2 && <Overview overview={overview} today={today} />}
 
       {rest.length > 0 && (
@@ -196,6 +204,10 @@ export default async function Today() {
           </ul>
         </section>
       )}
+
+      {gym && <GymCard gym={gym} today={today} paused={Boolean(paused)} />}
+
+      <HobbyCards hobbies={hobbies} paused={Boolean(paused)} />
 
       {early.length > 0 && (
         <section className="mt-12">

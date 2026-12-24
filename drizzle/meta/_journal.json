@@ -36,6 +36,13 @@
       "when": 1798056293429,
       "tag": "0004_silly_onslaught",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798109738004,
+      "tag": "0005_vengeful_invaders",
+      "breakpoints": true
     }
   ]
 }
