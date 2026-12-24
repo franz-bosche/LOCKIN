@@ -21,7 +21,7 @@ test("su un telefono stretto la barra in basso non sborda", async ({ page }) => 
   await expect(page.getByRole("heading", { name: "Collega la tua AI" })).toBeVisible();
 
   await page.setViewportSize({ width: 320, height: 640 });
-  for (const path of ["/oggi", "/esami", "/ripasso", "/palestra", "/hobby", "/hobby/nuovo", "/impostazioni"]) {
+  for (const path of ["/oggi", "/settimana", "/esami", "/ripasso", "/palestra", "/hobby", "/hobby/nuovo", "/impostazioni"]) {
     await page.goto(path);
     await expect(page.getByRole("navigation", { name: "Principale" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), path).toBe(0);

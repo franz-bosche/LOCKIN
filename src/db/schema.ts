@@ -320,6 +320,20 @@ export const hobby = pgTable(
   (t) => [index("hobby_user_idx").on(t.userId)],
 );
 
+/** Com'è finita ogni settimana di un hobby. Si salva perché cambiare le ore non deve riscrivere il passato. */
+export const hobbyWeek = pgTable(
+  "hobby_week",
+  {
+    hobbyId: text("hobby_id")
+      .notNull()
+      .references(() => hobby.id, { onDelete: "cascade" }),
+    week: day("week").notNull(),
+    target: integer("target").notNull(),
+    minutes: integer("minutes").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.hobbyId, t.week] })],
+);
+
 export const hobbySession = pgTable(
   "hobby_session",
   {

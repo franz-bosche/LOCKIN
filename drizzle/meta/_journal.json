@@ -43,6 +43,13 @@
       "when": 1798109738004,
       "tag": "0005_vengeful_invaders",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798111419465,
+      "tag": "0006_acoustic_tattoo",
+      "breakpoints": true
     }
   ]
 }

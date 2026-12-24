@@ -857,3 +857,32 @@ test("solo un hobby a ore: niente studio, e si comincia subito", async ({ page }
   await page.goto("/oggi");
   await expect(page.getByRole("button", { name: "Torna a Disegno" })).toBeVisible();
 });
+
+test("riepilogo della settimana: cosa regge, cosa molla e il taglio con un tocco", async ({ page }) => {
+  const email = "settimana@example.com";
+  const user = `(select id from "user" where email = '${email}')`;
+  const monday = "date_trunc('week', current_date)::date";
+  await withPlan(page, email);
+  await page.goto("/settimana");
+  await expect(page.getByText(/Il primo riepilogo arriva lunedì/)).toBeVisible();
+
+  await sql(`insert into day_log (user_id, day, outcome, streak_before, open) select ${user}, ${monday} - n, 'tenuto', 0, 0 from generate_series(1, 14) n`);
+  await sql(`insert into area (user_id, kind, days, time, minutes, open_from) values (${user}, 'palestra', '[0,2,4]', '23:59', 60, current_date)`);
+  await sql(`insert into activity (id, user_id, kind, day, minutes, status, seconds) select 'sett-' || w || g, ${user}, 'palestra', ${monday} - 7 * w + g, 60, case when g = 2 then 'saltato' else 'fatto' end, case when g = 2 then 0 else 3600 end from generate_series(1, 2) w, unnest(array[0, 2, 4]) g`);
+  await sql(`insert into hobby (id, user_id, name, weekly, open_from) values ('sett-chitarra', ${user}, 'Chitarra classica', 180, ${monday})`);
+  await sql(`insert into hobby_week (hobby_id, week, target, minutes) values ('sett-chitarra', ${monday} - 7, 180, 200)`);
+
+  await page.goto("/oggi");
+  await page.getByRole("link", { name: "Settimana", exact: true }).click();
+  await expect(page.getByText("Hai retto lo studio e Chitarra classica. Hai tenuto a metà la palestra.")).toBeVisible();
+  await expect(page.getByText("2 allenamenti fatti, 1 saltato.")).toBeVisible();
+  await expect(page.getByText(/il giorno che salti di più è il mercoledì/)).toBeVisible();
+  await shot(page, "70-settimana");
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await page.getByRole("button", { name: "Togli il mercoledì" }).click();
+  await page.getByRole("button", { name: /Tocca ancora/ }).click();
+  await expect(page.getByRole("button", { name: /Togli|Tocca ancora/ })).toHaveCount(0);
+  await expect(page.getByText(/Per ora niente/)).toBeVisible();
+  expect((await sql(`select days from area where user_id = ${user}`)).rows[0].days).toEqual([0, 4]);
+});

@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
-import { area, db, exam, hobby, hobbySession, pause, profile } from "@/db";
+import { area, db, exam, hobby, hobbySession, hobbyWeek, pause, profile } from "@/db";
 import { UserError } from "./errors";
 import { closeWeeks, currentStage, monday, nearExam, STAGE_MINUTES, weekTarget, type Stage } from "./hobby";
 import { elapsedSeconds } from "./study";
@@ -47,7 +47,8 @@ async function closeHobby(userId: string, id: string, today: Day) {
     const [h] = await tx.select().from(hobby).where(eq(hobby.id, id)).for("update");
     if (!h || h.finishedOn || h.openFrom >= monday(today)) return;
     const [around, sessions] = [await context(tx, userId, h.openFrom), await sessionsFrom(tx, [id], h.openFrom)];
-    const next = closeWeeks({ ...h, ...around, from: h.openFrom, today, done: sessions.map((s) => ({ day: s.day, seconds: elapsedSeconds(s) })) });
+    const { weeks, ...next } = closeWeeks({ ...h, ...around, from: h.openFrom, today, done: sessions.map((s) => ({ day: s.day, seconds: elapsedSeconds(s) })) });
+    if (weeks.length) await tx.insert(hobbyWeek).values(weeks.map((w) => ({ hobbyId: id, ...w }))).onConflictDoNothing();
     await tx.update(hobby).set(next).where(eq(hobby.id, id));
   });
 }

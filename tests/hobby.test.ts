@@ -18,10 +18,10 @@ describe("ore a settimana", () => {
   });
   it("la serie conta le settimane tenute e la settimana in corso resta aperta", () => {
     const run = (done: { day: string; seconds: number }[], more = {}) => closeWeeks({ ...base, streak: 2, best: 2, today: "2027-01-20", done, ...more });
-    expect(run([{ day: "2027-01-05", seconds: h(2) }, { day: "2027-01-10", seconds: h(1.5) }, { day: "2027-01-17", seconds: h(4) }])).toEqual({ streak: 4, best: 4, openFrom: "2027-01-18" });
-    expect(run([{ day: "2027-01-05", seconds: h(4) }, { day: "2027-01-18", seconds: h(9) }])).toEqual({ streak: 0, best: 3, openFrom: "2027-01-18" });
+    expect(run([{ day: "2027-01-05", seconds: h(2) }, { day: "2027-01-10", seconds: h(1.5) }, { day: "2027-01-17", seconds: h(4) }])).toMatchObject({ streak: 4, best: 4, openFrom: "2027-01-18" });
+    expect(run([{ day: "2027-01-05", seconds: h(4) }, { day: "2027-01-18", seconds: h(9) }])).toMatchObject({ streak: 0, best: 3, openFrom: "2027-01-18" });
     expect(run([], { pauses: [{ from: "2027-01-04", to: "2027-01-17" }] })).toMatchObject({ streak: 2 });
-    expect(run([], { from: "2027-01-19" })).toEqual({ streak: 2, best: 2, openFrom: "2027-01-19" });
+    expect(run([], { from: "2027-01-19" })).toMatchObject({ streak: 2, best: 2, openFrom: "2027-01-19" });
   });
 });
 

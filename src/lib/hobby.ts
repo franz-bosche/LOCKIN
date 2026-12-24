@@ -24,14 +24,16 @@ export const nearExam = (start: Day, exams: Day[]) => exams.some((e) => e >= sta
 export function closeWeeks(input: Week & { streak: number; best: number; today: Day; done: { day: Day; seconds: number }[] }) {
   let { streak, best } = input;
   const current = monday(input.today);
+  const weeks: { week: Day; target: number; minutes: number }[] = [];
   for (let week = monday(input.from); week < current; week = addDays(week, 7)) {
     const target = weekTarget(week, input);
     if (!target) continue;
     const seconds = input.done.filter((s) => monday(s.day) === week).reduce((n, s) => n + s.seconds, 0);
+    weeks.push({ week, target, minutes: Math.floor(seconds / 60) });
     if (seconds >= target * 60) best = Math.max(best, ++streak);
     else streak = 0;
   }
-  return { streak, best, openFrom: input.from > current ? input.from : current };
+  return { streak, best, openFrom: input.from > current ? input.from : current, weeks };
 }
 
 const LENGTH = /^(.*?\S)[\s,:(–-]+(\d{1,3}(?:[.,]\d{1,2})?)\s*(h|ore|ora|min|minuti)\)?\.?$/i;

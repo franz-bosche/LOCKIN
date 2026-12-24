@@ -14,6 +14,7 @@ import { buildCalendar, buildExamProgress, buildWeeklyHours } from "./progress";
 import { EARLY_CARRIED, isEarly, PASS_MARK, QUESTIONS_PER_CHECK, requiredSeconds, sortTasks } from "./streak";
 import { addDays, daysBetween, localNow, weekday, type Day } from "./time";
 import { buildWeakSpots } from "./weak-spots";
+import { OVERRUN, squeezeDay, squeezeFloor } from "./squeeze";
 import { MAX_STRETCH_SECONDS, stopTimers } from "./timers";
 
 export type Member = { userId: string; today: Day; minutes: number; weekly: number[] };
@@ -176,8 +177,55 @@ async function loadBalance(tx: Pick<Tx, "select">, m: Pick<Member, "userId" | "t
   return { exams, balance: balanceExams(exams, m.today, m.weekly) };
 }
 
+/** Stringe impegni di oggi e arretrati, di tutti gli esami insieme, nelle ore di oggi. Dice se qualcosa va rimesso nei giorni dopo. */
+async function squeezeToday(tx: Tx, m: Member) {
+  const rows = await tx
+    .select({ task, examDate: exam.date, topicMinutes: topic.minutes, known: topic.known })
+    .from(task)
+    .innerJoin(exam, eq(exam.id, task.examId))
+    .innerJoin(topic, eq(topic.id, task.topicId))
+    .where(and(eq(task.userId, m.userId), eq(task.day, m.today), inArray(task.status, ["da_fare", "sospeso", "fatto"])));
+  const mine = rows.map((r) => ({ ...r.task, ...r })).filter((t) => !isEarly(t));
+  const open = mine.filter((t) => t.status !== "fatto");
+  if (!open.length) return false;
+  const sessions = await tx
+    .select({ taskId: studySession.taskId, status: studySession.status })
+    .from(studySession)
+    .where(inArray(studySession.taskId, open.map((t) => t.id)));
+  const busy = new Set(sessions.filter((s) => s.status === "attiva" || s.status === "domande").map((s) => s.taskId));
+
+  // Se non ci sta tutto, resta prima l'esame più vicino.
+  const ordered = sortTasks(open).sort((a, b) => a.examDate.localeCompare(b.examDate));
+  const { minutes, slide } = squeezeDay(
+    ordered.map((t) => ({
+      id: t.id,
+      minutes: t.minutes,
+      floor: squeezeFloor(t.minutes, t.kind === "ripasso" ? reviewMinutes({ minutes: t.topicMinutes }) : t.topicMinutes * t.share),
+      // Verifiche in attesa e sessioni aperte restano. Un "lo so già" fuori da oggi sparirebbe dal piano.
+      must: t.status === "sospeso" || busy.has(t.id) || (t.known && t.kind === "studio"),
+    })),
+    m.weekly[weekday(m.today)] ?? 0,
+    mine.filter((t) => t.status === "fatto").reduce((n, t) => n + t.minutes, 0),
+  );
+  for (const [id, value] of minutes) await tx.update(task).set({ minutes: value }).where(eq(task.id, id));
+  if (!slide.length) return false;
+  // Il ricalcolo rimette la loro parte nei giorni dopo. Chi ha già delle sessioni resta nello storico, con le ore fatte.
+  const history = new Set(sessions.map((s) => s.taskId));
+  const [keep, drop] = [slide.filter((id) => history.has(id)), slide.filter((id) => !history.has(id))];
+  if (keep.length) await tx.update(task).set({ status: "perso" }).where(inArray(task.id, keep));
+  if (drop.length) await tx.delete(task).where(inArray(task.id, drop));
+  return true;
+}
+
+/** Dopo aver chiuso i giorni passati: gli arretrati entrano nelle ore di oggi, e il piano si rifà solo se non ci stanno. */
+export async function fitToday(tx: Tx, m: Member) {
+  await tx.select({ id: exam.id }).from(exam).where(eq(exam.userId, m.userId)).orderBy(asc(exam.id)).for("update");
+  if (await squeezeToday(tx, m)) await replanAll(tx, m);
+}
+
 async function replanAll(tx: Tx, m: Member, examId = "") {
   await tx.select({ id: exam.id }).from(exam).where(eq(exam.userId, m.userId)).orderBy(asc(exam.id)).for("update");
+  await squeezeToday(tx, m);
   const { exams, balance } = await loadBalance(tx, m, examId);
   const hours = (day: Day) => m.weekly[weekday(day)] ?? 0;
   const tight: typeof exams = [];
@@ -234,7 +282,7 @@ async function replanIn(tx: Tx, m: Member, examId: string, room: (day: Day, busy
       keptMinutes += t.minutes;
       continue;
     }
-    if (full || (kept.length && keptMinutes + t.minutes > todayCapacity)) {
+    if (full || (kept.length && keptMinutes + t.minutes > todayCapacity + OVERRUN)) {
       full = true;
       continue;
     }

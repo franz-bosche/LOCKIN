@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, inArray, lte } from "drizzle-orm";
 import { db, dayLog, exam, pause, profile, task } from "@/db";
 import { closeDays } from "./streak";
+import { fitToday } from "./study";
 import type { Day } from "./time";
 
 /** Chiude i giorni passati. Il blocco sul profilo evita che pagina e controllo periodico lo facciano due volte. */
@@ -31,6 +32,8 @@ export async function closeUserDays(userId: string, today: Day) {
     for (const t of r.changed) {
       await tx.update(task).set({ day: t.day, status: t.status, carried: t.carried }).where(eq(task.id, t.id));
     }
+    // In pausa gli impegni aspettano fermi: si sistemano al ritorno.
+    if (r.changed.length && !pauses.some((x) => x.from <= today && today <= x.to)) await fitToday(tx, { userId, today, minutes: 0, weekly: p.weekly });
     const [updated] = await tx
       .update(profile)
       .set({ streak: r.streak, best: r.best, openFrom: today })

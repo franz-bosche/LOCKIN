@@ -35,7 +35,7 @@ export function SkipAnswer({ day, title }: { day: string; title: string }) {
   return (
     <section>
       <h1 className="title mb-4">{title}</h1>
-      <p className="mb-8 max-w-[46ch] text-lg">La serie è a zero e quello che mancava ora è il primo impegno di oggi. Perché è successo?</p>
+      <p className="mb-8 max-w-[46ch] text-lg">La serie è a zero e quello che mancava ora è il primo impegno di oggi. Le tue ore restano quelle: ho accorciato gli argomenti per farci stare anche l&apos;arretrato, e quello che non entra passa ai giorni dopo. Perché è successo?</p>
       <div className="space-y-3">
         {REASONS.map((r) => (
           <Button

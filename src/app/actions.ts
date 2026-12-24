@@ -344,6 +344,18 @@ export async function saveGym(input: { days: number[]; time: string; minutes: nu
   redirect(p.study && !ai ? "/collega" : "/oggi");
 }
 
+/** Toglie un giorno fisso, lasciandone almeno uno. */
+export async function dropGymDay(day: number): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const gym = await loadArea(m.userId, "palestra", m.today);
+    const days = gym?.days.filter((d) => d !== day) ?? [];
+    if (!days.length) throw new UserError("Serve almeno un giorno di palestra.");
+    await db.update(area).set({ days }).where(and(eq(area.userId, m.userId), eq(area.kind, "palestra")));
+    revalidatePath("/", "layout");
+  });
+}
+
 export async function removeGym(): Promise<Result> {
   const m = await member();
   const r = await attempt(async () => {
