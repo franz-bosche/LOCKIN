@@ -140,7 +140,10 @@ test("dall'iscrizione alla verifica superata", async ({ page }) => {
 
   await page.getByRole("link", { name: "Torna a oggi" }).click();
   await expect(page.getByText("La principale è chiusa")).toBeVisible();
-  await page.getByRole("link", { name: "8 carte da ripassare" }).click();
+  await expect(page.getByRole("link", { name: "8 carte da ripassare" })).toBeVisible();
+  await page.getByRole("link", { name: "Esami", exact: true }).click();
+  await shot(page, "09b-esami");
+  await page.getByRole("region", { name: "Ripasso" }).getByRole("link", { name: "Ripassa 8 carte" }).click();
   await page.getByRole("button", { name: "Mostra la risposta" }).click();
   await shot(page, "10-ripasso");
   await page.getByRole("button", { name: "La sapevo", exact: true }).click();
@@ -787,7 +790,11 @@ test("hobby con un traguardo: tappe dell'AI, timer, tappa chiusa, e tutto nella 
   await withPlan(page, email);
   const nav = page.getByRole("navigation", { name: "Principale" });
   await page.setViewportSize({ width: 320, height: 640 });
-  for (const name of ["Oggi", "Esami", "Ripasso", "Palestra", "Hobby", "Impostazioni"]) await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
+  for (const name of ["Oggi", "Esami", "Palestra", "Hobby", "Impostazioni"]) await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Ripasso" })).toHaveCount(0);
+  await nav.getByRole("link", { name: "Esami" }).click();
+  const review = page.getByRole("region", { name: "Ripasso" });
+  await expect(review.getByText("Nessuna carta da ripassare oggi.")).toBeVisible();
   await nav.getByRole("link", { name: "Hobby" }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   await shot(page, "61-barra-320");
