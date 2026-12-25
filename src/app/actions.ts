@@ -20,7 +20,7 @@ import { closeStage, countAreas, createHobby, finishHobbySession, FULL, loadHobb
 import { isPushEndpoint, pushTo } from "@/lib/notify/push";
 import { startSimulation } from "@/lib/simulation-db";
 import { EARLY_CARRIED } from "@/lib/streak";
-import { finishTimer, NOT_STARTED, ownExam, replan, setRunning, setTopicKnown, startSession, type Member } from "@/lib/study";
+import { addCard, editCard, finishTimer, MAX_CARD_BACK, MAX_CARD_FRONT, NOT_STARTED, ownExam, removeCard, replan, setRunning, setTopicKnown, startSession, type Member } from "@/lib/study";
 import { addDays, formatDay, isDay, isValidTimeZone, localNow, parseTime } from "@/lib/time";
 import { requireMember, requireUser } from "@/lib/user";
 
@@ -537,9 +537,20 @@ export async function reviewCard(cardId: string, grade: "again" | "hard" | "good
   const m = await member();
   return attempt(async () => {
     const [c] = await db
-      .select()
+      .select({ id: flashcard.id, state: flashcard.state })
       .from(flashcard)
-      .where(and(eq(flashcard.id, cardId), eq(flashcard.userId, m.userId), lt(flashcard.due, NOT_STARTED)));
+      .innerJoin(topic, eq(topic.id, flashcard.topicId))
+      .innerJoin(exam, eq(exam.id, topic.examId))
+      .where(
+        and(
+          eq(flashcard.id, cardId),
+          eq(flashcard.userId, m.userId),
+          eq(topic.userId, m.userId),
+          eq(exam.userId, m.userId),
+          gte(exam.date, m.today),
+          lt(flashcard.due, NOT_STARTED),
+        ),
+      );
     if (!c) throw new UserError("Carta non trovata.");
     const ratings: Record<"again" | "hard" | "good" | "easy", Grade> = {
       again: Rating.Again,
@@ -552,6 +563,58 @@ export async function reviewCard(cardId: string, grade: "again" | "hard" | "good
     const state: Card = { ...raw, due: new Date(raw.due), last_review: raw.last_review ? new Date(raw.last_review) : undefined };
     const next = fsrs().next(state, new Date(), rating).card;
     await db.update(flashcard).set({ state: next, due: next.due }).where(eq(flashcard.id, cardId));
+  });
+}
+
+// --- Carte ---
+
+const cardSchema = z.object({
+  front: z
+    .string()
+    .trim()
+    .min(1, "Scrivi il fronte della carta.")
+    .max(MAX_CARD_FRONT, `Massimo ${MAX_CARD_FRONT} caratteri per il fronte.`),
+  back: z
+    .string()
+    .trim()
+    .min(1, "Scrivi il retro della carta.")
+    .max(MAX_CARD_BACK, `Massimo ${MAX_CARD_BACK} caratteri per il retro.`),
+});
+
+export async function createCard(input: {
+  topicId: string;
+  front: string;
+  back: string;
+  deduplicate?: boolean;
+}): Promise<Result & { id?: string; created?: boolean }> {
+  const m = await member();
+  let created: { id: string; created: boolean } | undefined;
+  const r = await attempt(async () => {
+    const topicId = z.string().min(1, "Argomento non valido.").parse(input.topicId);
+    const data = cardSchema.parse(input);
+    const res = await addCard(m.userId, { topicId, ...data, deduplicate: Boolean(input.deduplicate) });
+    created = { id: res.id, created: res.created };
+    revalidatePath("/", "layout");
+  });
+  return r.error ? r : { ...created };
+}
+
+export async function updateCard(cardId: string, input: { front: string; back: string }): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const id = z.string().min(1, "Carta non valida.").parse(cardId);
+    const data = cardSchema.parse(input);
+    await editCard(m.userId, id, data);
+    revalidatePath("/", "layout");
+  });
+}
+
+export async function deleteCard(cardId: string): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const id = z.string().min(1, "Carta non valida.").parse(cardId);
+    await removeCard(m.userId, id);
+    revalidatePath("/", "layout");
   });
 }
 

@@ -1,20 +1,21 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { beginSimulation, deleteExam, deleteMaterial, replanExam } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
+import { SaveWeakCard } from "@/components/cards";
 import { MoveExam } from "@/components/exam-form";
 import { Preparer } from "@/components/preparer";
 import { Line } from "@/components/reading";
 import { ButtonLink, DaysLeft, Notice, Page } from "@/components/ui";
 import { MakePlan, Uploader } from "@/components/uploader";
-import { aiConnection, db, exam, material, task, topic } from "@/db";
+import { aiConnection, db, exam, flashcard, material, task, topic } from "@/db";
 import { missingPages, size } from "@/lib/coverage";
 import { isTopicClosed } from "@/lib/progress";
 import { SIMULATION_QUESTIONS } from "@/lib/simulation";
 import { simulationSummaryForExam } from "@/lib/simulation-db";
-import { studyOverview, weakSpotsForExam } from "@/lib/study";
+import { cardStatsByExam, MAX_CARD_FRONT, studyOverview, weakSpotsForExam } from "@/lib/study";
 import { addDays, daysBetween, formatDay, formatMinutes, localNow } from "@/lib/time";
 import { requireMember } from "@/lib/user";
 
@@ -26,7 +27,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
   const [e] = await db.select().from(exam).where(and(eq(exam.id, id), eq(exam.userId, user.id)));
   if (!e) notFound();
 
-  const [materials, topics, tasks, [connection], weak, sim, overview] = await Promise.all([
+  const [materials, topics, tasks, [connection], weak, sim, overview, [examCards]] = await Promise.all([
     db
       .select({ id: material.id, name: material.name, kind: material.kind, pages: sql<number>`jsonb_array_length(${material.pages})` })
       .from(material)
@@ -46,7 +47,19 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
     weakSpotsForExam(user.id, id, { verified: true }),
     simulationSummaryForExam(user.id, id, { verified: true }),
     studyOverview({ userId: user.id, today, weekly: profile.weekly }),
+    cardStatsByExam(user.id, today, id),
   ]);
+  const weakTopicIds = weak.topics.map((tp) => tp.topicId);
+  const savedFronts = new Set(
+    weakTopicIds.length
+      ? (
+          await db
+            .select({ topicId: flashcard.topicId, front: flashcard.front })
+            .from(flashcard)
+            .where(and(eq(flashcard.userId, user.id), inArray(flashcard.topicId, weakTopicIds)))
+        ).map((c) => `${c.topicId}\0${c.front}`)
+      : [],
+  );
   const totalMistakes = weak.topics.reduce((sum, tp) => sum + tp.mistakes.length, 0);
 
   const days = daysBetween(today, e.date);
@@ -91,7 +104,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
     .reduce((n, r) => n + size(r), 0);
 
   // Appena c'è qualcosa da vedere sta sopra il piano, che può essere lungo; prima sarebbe solo d'ingombro.
-  const practiced = weak.hasChecks || sim.readyQuestionCount > 0;
+  const practiced = weak.hasChecks || sim.readyQuestionCount > 0 || (examCards?.ready ?? 0) > 0;
   const practice = topics.length > 0 && (
     <section className="mt-12">
       <h2 className="heading mb-3">Simulazione d&apos;esame</h2>
@@ -128,6 +141,23 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
             );
           })}
         </ul>
+      )}
+      {days >= 0 && examCards && examCards.ready > 0 && (
+        <div className="mt-6 border-t-2 border-line pt-4 space-y-2">
+          <h3 className="text-lg font-semibold">Carte da ripassare</h3>
+          <div className="flex flex-wrap gap-3">
+            {examCards.due > 0 && (
+              <ButtonLink href={`/ripasso?esame=${id}`} kind="secondary">
+                {examCards.due === 1 ? "Ripassa 1 carta" : `Ripassa ${examCards.due} carte`}
+              </ButtonLink>
+            )}
+            {(examCards.due === 0 || examCards.ready > examCards.due) && (
+              <ButtonLink href={`/ripasso?esame=${id}&extra=1`} kind={examCards.due > 0 ? "plain" : "secondary"}>
+                Ripasso extra ({examCards.ready} {examCards.ready === 1 ? "carta" : "carte"})
+              </ButtonLink>
+            )}
+          </div>
+        </div>
       )}
       <details className="mt-6 border-t-2 border-line pt-4">
         <summary className="min-h-11 cursor-pointer font-semibold">
@@ -166,6 +196,12 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
                       <p className="mt-2 text-base text-done">
                         Risposta attesa: <Line text={m.answer} />
                       </p>
+                      <SaveWeakCard
+                        topicId={tp.topicId}
+                        front={m.question}
+                        back={m.answer}
+                        savedInitially={savedFronts.has(`${tp.topicId}\0${m.question.trim().slice(0, MAX_CARD_FRONT)}`)}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -280,7 +316,24 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
               </li>
             ))}
           </ol>
-          <details className="mt-6 border-t-2 border-line pt-4">
+          {days >= 0 && examCards && examCards.ready > 0 && (
+        <div className="mt-6 border-t-2 border-line pt-4 space-y-2">
+          <h3 className="text-lg font-semibold">Carte da ripassare</h3>
+          <div className="flex flex-wrap gap-3">
+            {examCards.due > 0 && (
+              <ButtonLink href={`/ripasso?esame=${id}`} kind="secondary">
+                {examCards.due === 1 ? "Ripassa 1 carta" : `Ripassa ${examCards.due} carte`}
+              </ButtonLink>
+            )}
+            {(examCards.due === 0 || examCards.ready > examCards.due) && (
+              <ButtonLink href={`/ripasso?esame=${id}&extra=1`} kind={examCards.due > 0 ? "plain" : "secondary"}>
+                Ripasso extra ({examCards.ready} {examCards.ready === 1 ? "carta" : "carte"})
+              </ButtonLink>
+            )}
+          </div>
+        </div>
+      )}
+      <details className="mt-6 border-t-2 border-line pt-4">
             <summary className="min-h-11 cursor-pointer font-semibold">Tutti gli argomenti</summary>
             <ol>
               {rows.map((t) => (

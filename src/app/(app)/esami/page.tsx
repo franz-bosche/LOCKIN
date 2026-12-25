@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ButtonLink, Page } from "@/components/ui";
-import { dueCardCount, examSummaries } from "@/lib/study";
+import { cardStatsByExam, dueCardCount, examSummaries } from "@/lib/study";
 import { daysBetween, formatDay } from "@/lib/time";
 import { requireMember } from "@/lib/user";
 
@@ -9,7 +9,11 @@ export const metadata: Metadata = { title: "Esami" };
 
 export default async function Exams() {
   const { user, today } = await requireMember();
-  const [rows, cards] = await Promise.all([examSummaries(user.id), dueCardCount(user.id)]);
+  const [rows, cards, cardStats] = await Promise.all([
+    examSummaries(user.id),
+    dueCardCount(user.id, today),
+    cardStatsByExam(user.id, today),
+  ]);
   const ahead = rows.filter((r) => r.date >= today).reverse();
   const past = rows.filter((r) => r.date < today);
 
@@ -52,13 +56,34 @@ export default async function Exams() {
           </h2>
           {cards > 0 ? (
             <>
-              <p className="mt-2 mb-5 text-soft">Le carte di tutti gli esami, nei giorni in cui stai per dimenticarle.</p>
+              <p className="mt-2 mb-5 text-soft">Le carte degli esami in programma, nei giorni in cui stai per dimenticarle.</p>
               <ButtonLink href="/ripasso" kind="secondary">
                 {cards === 1 ? "Ripassa una carta" : `Ripassa ${cards} carte`}
               </ButtonLink>
             </>
           ) : (
             <p className="mt-2 text-soft">Nessuna carta da ripassare oggi.</p>
+          )}
+          {cardStats.length > 0 && (
+            <ul className="mt-4">
+              {cardStats.map((s) => (
+                <li key={s.examId} className="border-t-2 border-line">
+                  <Link
+                    href={s.due > 0 ? `/ripasso?esame=${s.examId}` : `/ripasso?esame=${s.examId}&extra=1`}
+                    className="flex min-h-11 items-baseline justify-between gap-4 py-3"
+                  >
+                    <span className="min-w-0 font-semibold">{s.examName}</span>
+                    <span className="shrink-0 text-base text-soft">
+                      {s.due > 0
+                        ? s.due === 1
+                          ? "1 carta da ripassare"
+                          : `${s.due} carte da ripassare`
+                        : `Ripasso extra (${s.ready})`}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           )}
         </section>
       )}

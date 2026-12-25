@@ -675,19 +675,149 @@ export async function examSummaries(userId: string) {
     .orderBy(desc(exam.date));
 }
 
-export async function dueCards(userId: string, limit = 50) {
+export const MAX_CARDS_PER_TOPIC = 60;
+export const MAX_CARD_FRONT = 300;
+export const MAX_CARD_BACK = 1000;
+
+export async function dueCards(
+  userId: string,
+  today: Day,
+  opts?: { examId?: string; extra?: boolean; limit?: number; now?: Date },
+) {
+  const now = opts?.now ?? new Date();
+  const limit = opts?.limit ?? 50;
+  const extra = Boolean(opts?.extra && opts?.examId);
+  const conds = [
+    eq(flashcard.userId, userId),
+    eq(topic.userId, userId),
+    eq(exam.userId, userId),
+    gte(exam.date, today),
+    extra ? lt(flashcard.due, NOT_STARTED) : lte(flashcard.due, now),
+  ];
+  if (opts?.examId) conds.push(eq(exam.id, opts.examId));
   return db
-    .select({ id: flashcard.id, front: flashcard.front, back: flashcard.back, topic: topic.title })
+    .select({
+      id: flashcard.id,
+      front: flashcard.front,
+      back: flashcard.back,
+      topic: topic.title,
+      examId: exam.id,
+      examName: exam.name,
+    })
     .from(flashcard)
     .innerJoin(topic, eq(topic.id, flashcard.topicId))
-    .where(and(eq(flashcard.userId, userId), lte(flashcard.due, new Date())))
-    .orderBy(asc(flashcard.due))
+    .innerJoin(exam, eq(exam.id, topic.examId))
+    .where(and(...conds))
+    .orderBy(asc(flashcard.due), asc(flashcard.id))
     .limit(limit);
 }
 
-export async function dueCardCount(userId: string) {
-  const [r] = await db.select({ n: count() }).from(flashcard).where(and(eq(flashcard.userId, userId), lte(flashcard.due, new Date())));
+export async function dueCardCount(userId: string, today: Day, examId?: string, now = new Date()) {
+  const conds = [
+    eq(flashcard.userId, userId),
+    eq(topic.userId, userId),
+    eq(exam.userId, userId),
+    gte(exam.date, today),
+    lte(flashcard.due, now),
+  ];
+  if (examId) conds.push(eq(exam.id, examId));
+  const [r] = await db
+    .select({ n: count() })
+    .from(flashcard)
+    .innerJoin(topic, eq(topic.id, flashcard.topicId))
+    .innerJoin(exam, eq(exam.id, topic.examId))
+    .where(and(...conds));
   return r!.n;
+}
+
+export async function cardStatsByExam(userId: string, today: Day, examId?: string, now = new Date()) {
+  const conds = [
+    eq(flashcard.userId, userId),
+    eq(topic.userId, userId),
+    eq(exam.userId, userId),
+    gte(exam.date, today),
+    lt(flashcard.due, NOT_STARTED),
+  ];
+  if (examId) conds.push(eq(exam.id, examId));
+  return db
+    .select({
+      examId: exam.id,
+      examName: exam.name,
+      examDate: exam.date,
+      due: sql<number>`count(*) filter (where ${flashcard.due} <= ${now})::int`,
+      ready: sql<number>`count(*)::int`,
+    })
+    .from(flashcard)
+    .innerJoin(topic, eq(topic.id, flashcard.topicId))
+    .innerJoin(exam, eq(exam.id, topic.examId))
+    .where(and(...conds))
+    .groupBy(exam.id, exam.name, exam.date)
+    .orderBy(asc(exam.date));
+}
+
+/** Aggiunge una carta personale a un argomento: è subito da ripassare (due = adesso), anche se l'argomento non è stato studiato. */
+export async function addCard(
+  userId: string,
+  input: { topicId: string; front: string; back: string; deduplicate?: boolean; now?: Date },
+) {
+  const front = input.front.trim();
+  const back = input.back.trim();
+  if (!front || front.length > MAX_CARD_FRONT) throw new UserError(`Il fronte deve avere tra 1 e ${MAX_CARD_FRONT} caratteri.`);
+  if (!back || back.length > MAX_CARD_BACK) throw new UserError(`Il retro deve avere tra 1 e ${MAX_CARD_BACK} caratteri.`);
+  const now = input.now ?? new Date();
+
+  return db.transaction(async (tx) => {
+    const [tp] = await tx
+      .select({ id: topic.id, examId: topic.examId })
+      .from(topic)
+      .where(and(eq(topic.id, input.topicId), eq(topic.userId, userId)))
+      .for("update");
+    if (!tp) throw new UserError("Argomento non trovato.", 404);
+
+    if (input.deduplicate) {
+      const [existing] = await tx
+        .select({ id: flashcard.id })
+        .from(flashcard)
+        .where(and(eq(flashcard.topicId, tp.id), eq(flashcard.userId, userId), eq(flashcard.front, front)))
+        .limit(1);
+      if (existing) return { id: existing.id, created: false, examId: tp.examId };
+    }
+
+    const [have] = await tx.select({ n: count() }).from(flashcard).where(eq(flashcard.topicId, tp.id));
+    if (have!.n >= MAX_CARDS_PER_TOPIC) {
+      throw new UserError(`Questo argomento ha già ${MAX_CARDS_PER_TOPIC} carte. Eliminane qualcuna prima di aggiungerne altre.`);
+    }
+
+    const [inserted] = await tx
+      .insert(flashcard)
+      .values({ userId, topicId: tp.id, front, back, state: createEmptyCard(now), due: now })
+      .returning({ id: flashcard.id });
+    return { id: inserted!.id, created: true, examId: tp.examId };
+  });
+}
+
+export async function editCard(userId: string, cardId: string, input: { front: string; back: string }) {
+  const front = input.front.trim();
+  const back = input.back.trim();
+  if (!front || front.length > MAX_CARD_FRONT) throw new UserError(`Il fronte deve avere tra 1 e ${MAX_CARD_FRONT} caratteri.`);
+  if (!back || back.length > MAX_CARD_BACK) throw new UserError(`Il retro deve avere tra 1 e ${MAX_CARD_BACK} caratteri.`);
+
+  const [updated] = await db
+    .update(flashcard)
+    .set({ front, back })
+    .where(and(eq(flashcard.id, cardId), eq(flashcard.userId, userId)))
+    .returning({ id: flashcard.id, topicId: flashcard.topicId });
+  if (!updated) throw new UserError("Carta non trovata.", 404);
+  return updated;
+}
+
+export async function removeCard(userId: string, cardId: string) {
+  const [deleted] = await db
+    .delete(flashcard)
+    .where(and(eq(flashcard.id, cardId), eq(flashcard.userId, userId)))
+    .returning({ id: flashcard.id, topicId: flashcard.topicId });
+  if (!deleted) throw new UserError("Carta non trovata.", 404);
+  return deleted;
 }
 
 export async function nextTask(userId: string, today: Day) {
