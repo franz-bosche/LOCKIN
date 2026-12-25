@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, count as rows, desc, eq, gt, gte, isNull, lt, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -17,6 +17,8 @@ import { UserError } from "@/lib/errors";
 import { parseSheet } from "@/lib/gym";
 import { parseStages } from "@/lib/hobby";
 import { closeStage, countAreas, createHobby, finishHobbySession, FULL, loadHobbies, MAX_AREAS, ownHobby, saveStages, setHobbyRunning, startHobby } from "@/lib/hobby-db";
+import { MAX_CFU, parseResult } from "@/lib/libretto";
+import { addPassed, checkRoom, clearResult, saveResult } from "@/lib/libretto-db";
 import { isPushEndpoint, pushTo } from "@/lib/notify/push";
 import { startSimulation } from "@/lib/simulation-db";
 import { EARLY_CARRIED } from "@/lib/streak";
@@ -137,8 +139,6 @@ export async function disconnectAi(): Promise<Result> {
 
 // --- Esami ---
 
-/** Il database è gratuito e condiviso: nessuno deve poterlo riempire da solo. */
-const MAX_EXAMS = 30;
 const examSchema = z.object({ name: z.string().trim().min(1, "Scrivi il nome dell'esame.").max(100), date: day });
 
 export async function createExam(input: { name: string; date: string }): Promise<Result> {
@@ -150,9 +150,7 @@ export async function createExam(input: { name: string; date: string }): Promise
     if (data.date <= m.today) throw new UserError("L'esame deve essere almeno domani.");
     if (data.date > addDays(m.today, 730)) throw new UserError("La data è troppo lontana.");
     id = await db.transaction(async (tx) => {
-      await tx.select({ userId: profile.userId }).from(profile).where(eq(profile.userId, m.userId)).for("update");
-      const [have] = await tx.select({ n: rows() }).from(exam).where(eq(exam.userId, m.userId));
-      if (have!.n >= MAX_EXAMS) throw new UserError(`Hai già ${MAX_EXAMS} esami. Elimina quelli che non ti servono più.`);
+      await checkRoom(tx, m.userId, true);
       const [e] = await tx.insert(exam).values({ userId: m.userId, ...data }).returning({ id: exam.id });
       return e!.id;
     });
@@ -168,8 +166,49 @@ export async function moveExam(examId: string, date: string): Promise<Result> {
     const next = day.parse(date);
     if (next <= m.today) throw new UserError("L'esame deve essere almeno domani.");
     if (next > addDays(m.today, 730)) throw new UserError("La data è troppo lontana.");
-    await db.update(exam).set({ date: next }).where(eq(exam.id, examId));
+    // Un appello nuovo cancella l'esito del vecchio.
+    await db.update(exam).set({ date: next, outcome: null, grade: null, laude: false }).where(eq(exam.id, examId));
     await replan(m, examId);
+    revalidatePath("/", "layout");
+  });
+}
+
+const resultSchema = z.object({
+  result: z.string().transform((value, ctx) => {
+    const parsed = parseResult(value);
+    if (parsed) return parsed;
+    ctx.addIssue({ code: "custom", message: "Scegli il voto." });
+    return z.NEVER;
+  }),
+  cfu: z.number("Scrivi i CFU.").int("I CFU sono un numero intero.").min(1, "Scrivi i CFU.").max(MAX_CFU, "Controlla i CFU."),
+});
+
+export async function saveOutcome(examId: string, input: { result: string; cfu: number }): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const { result, cfu } = resultSchema.parse(input);
+    await saveResult(m.userId, examId, m.today, { ...result, cfu });
+    revalidatePath("/", "layout");
+  });
+}
+
+export async function clearOutcome(examId: string): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    await clearResult(m.userId, examId);
+    revalidatePath("/", "layout");
+  });
+}
+
+/** Un esame dato prima di usare Lock In: entra solo nel libretto. */
+export async function addPastExam(input: { name: string; date: string; result: string; cfu: number }): Promise<Result> {
+  const m = await member();
+  return attempt(async () => {
+    const { name, date } = examSchema.parse(input);
+    const { result, cfu } = resultSchema.parse(input);
+    if (date > m.today) throw new UserError("Qui vanno solo gli esami già dati.");
+    if (date < addDays(m.today, -365 * 20)) throw new UserError("La data è troppo lontana.");
+    await addPassed(m.userId, { name, date, ...result, cfu });
     revalidatePath("/", "layout");
   });
 }

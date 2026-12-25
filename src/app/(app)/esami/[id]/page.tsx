@@ -2,15 +2,17 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { beginSimulation, deleteExam, deleteMaterial, replanExam } from "@/app/actions";
+import { beginSimulation, clearOutcome, deleteExam, deleteMaterial, replanExam } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
 import { MoveExam } from "@/components/exam-form";
+import { OutcomeForm } from "@/components/outcome-form";
 import { Preparer } from "@/components/preparer";
 import { Line } from "@/components/reading";
 import { ButtonLink, DaysLeft, Notice, Page } from "@/components/ui";
 import { MakePlan, Uploader } from "@/components/uploader";
 import { aiConnection, db, exam, material, task, topic } from "@/db";
 import { missingPages, size } from "@/lib/coverage";
+import { resultLabel, resultValue } from "@/lib/libretto";
 import { isTopicClosed } from "@/lib/progress";
 import { SIMULATION_QUESTIONS } from "@/lib/simulation";
 import { simulationSummaryForExam } from "@/lib/simulation-db";
@@ -69,6 +71,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
     return { ...t, done: isTopicClosed(mine, t.known), planned: mine.some((x) => x.status !== "perso") };
   });
   const knownCount = rows.filter((t) => t.known).length;
+  const passed = e.outcome && { outcome: e.outcome, grade: e.grade, laude: e.laude };
   const titles = new Map(topics.map((t) => [t.id, t.title]));
   const visible = tasks.filter((x) => x.status !== "perso" && x.day >= today);
   const hasExportable = visible.some((x) => x.status === "da_fare" || x.status === "sospeso");
@@ -186,6 +189,40 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
           <DaysLeft days={days} />
           <p className="heading mt-3">{days === 1 ? "giorno rimasto" : "giorni rimasti"}</p>
         </div>
+      )}
+
+      {passed ? (
+        <section className="mt-8">
+          <p className="title text-done">{resultLabel(passed)}</p>
+          <p className="mt-2 text-soft">
+            {e.cfu} CFU.{" "}
+            <Link href="/libretto" className="font-semibold text-fg underline underline-offset-4">
+              Apri il libretto
+            </Link>
+          </p>
+          <details className="mt-4">
+            <summary className="min-h-11 cursor-pointer font-semibold">Correggi l&apos;esito</summary>
+            <div className="mt-3 space-y-4">
+              <OutcomeForm key={`${resultValue(passed)}-${e.cfu}`} examId={id} result={resultValue(passed)} cfu={e.cfu} />
+              <ActionButton kind="plain" action={clearOutcome.bind(null, id)} confirm="Tocca ancora per toglierlo dal libretto">
+                Togli dal libretto
+              </ActionButton>
+            </div>
+          </details>
+        </section>
+      ) : (
+        days <= 0 && (
+          <section className="mt-10" aria-labelledby="esito">
+            <h2 id="esito" className="heading mb-3">
+              Com&apos;è andata?
+            </h2>
+            <OutcomeForm examId={id} cfu={e.cfu} />
+            <div className="mt-8 border-t-2 border-line pt-6">
+              <p className="mb-4 max-w-[46ch] text-soft">Non è passato, non l&apos;hai dato o rifiuti il voto? Scegli il prossimo appello: quello che hai già chiuso resta chiuso e il piano riparte dal resto.</p>
+              <MoveExam examId={id} date={e.date} min={addDays(today, 1)} label="Prossimo appello" action="Lo ridò" />
+            </div>
+          </section>
+        )
       )}
 
       {days > 0 && (
@@ -309,7 +346,7 @@ export default async function ExamPage({ params }: PageProps<"/esami/[id]">) {
             </ActionButton>
           </div>
         )}
-        <MoveExam examId={id} date={e.date} min={addDays(today, 1)} />
+        {days > 0 && <MoveExam examId={id} date={e.date} min={addDays(today, 1)} />}
         <ActionButton kind="plain" action={deleteExam.bind(null, id)} confirm="Tocca ancora per eliminare tutto">
           Elimina esame, materiali e piano
         </ActionButton>

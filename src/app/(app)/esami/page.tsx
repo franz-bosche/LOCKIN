@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ButtonLink, Page } from "@/components/ui";
+import { resultLabel } from "@/lib/libretto";
 import { dueCardCount, examSummaries } from "@/lib/study";
 import { daysBetween, formatDay } from "@/lib/time";
 import { requireMember } from "@/lib/user";
@@ -21,10 +22,15 @@ export default async function Exams() {
             <span>
               <span className="heading block">{e.name}</span>
               <span className="text-soft">
-                {formatDay(e.date, { day: "numeric", month: "long", year: "numeric" })}. {e.total ? `${e.done} ${e.done === 1 ? "impegno chiuso" : "impegni chiusi"} su ${e.total}` : "Manca il piano"}
+                {formatDay(e.date, { day: "numeric", month: "long", year: "numeric" })}.{e.total ? ` ${e.done} ${e.done === 1 ? "impegno chiuso" : "impegni chiusi"} su ${e.total}` : e.date >= today ? " Manca il piano" : ""}
               </span>
             </span>
-            {e.date >= today && (() => {
+            {e.outcome ? (
+              <span className="font-bold text-done">{resultLabel({ outcome: e.outcome, grade: e.grade, laude: e.laude })}</span>
+            ) : (
+              e.date < today && <span className="font-bold text-alarm">Manca l&apos;esito</span>
+            )}
+            {!e.outcome && e.date >= today && (() => {
               const d = daysBetween(today, e.date);
               return (
                 <span className="text-5xl leading-none font-extrabold tabular-nums [font-stretch:70%]" aria-label={`${d} ${d === 1 ? "giorno" : "giorni"}`}>
@@ -62,6 +68,15 @@ export default async function Exams() {
           )}
         </section>
       )}
+      <section aria-labelledby="libretto" className="mt-14">
+        <h2 id="libretto" className="heading">
+          Libretto
+        </h2>
+        <p className="mt-2 mb-5 text-soft">Voti, CFU e media degli esami che hai passato.</p>
+        <ButtonLink href="/libretto" kind="secondary">
+          Apri il libretto
+        </ButtonLink>
+      </section>
       {past.length > 0 && (
         <section className="mt-14 text-soft">
           <h2 className="heading mb-3">Già dati</h2>

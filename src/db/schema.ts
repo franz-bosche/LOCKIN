@@ -1,5 +1,6 @@
 import type { LoggedExercise, Workout } from "@/lib/gym";
 import type { Stage } from "@/lib/hobby";
+import type { Outcome } from "@/lib/libretto";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -142,6 +143,12 @@ export const exam = pgTable(
     name: text("name").notNull(),
     date: day("date").notNull(),
     missingMinutes: integer("missing_minutes").notNull().default(0),
+    /** Vuoto finché non è superato: bocciati, ritirati e voti rifiutati spostano la data all'appello dopo. */
+    outcome: text("outcome").$type<Outcome>(),
+    /** In trentesimi. Vuoto per le idoneità. */
+    grade: integer("grade"),
+    laude: boolean("laude").notNull().default(false),
+    cfu: integer("cfu"),
     createdAt: createdAt(),
   },
   (t) => [index("exam_user_idx").on(t.userId, t.date)],
