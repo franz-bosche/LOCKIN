@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { markTopicKnown, unmarkTopicKnown } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
+import { TopicCards } from "@/components/cards";
 import { Preparer } from "@/components/preparer";
 import { StartButton } from "@/components/start-button";
 import { TopicTabs } from "@/components/topic-tabs";
@@ -79,10 +80,18 @@ export default async function TopicPage({ params }: PageProps<"/argomento/[id]">
       )}
       {t.summary && t.outline !== null ? (
         <TopicTabs topicId={id} summary={t.summary} outline={t.outline} cards={cards} questions={passed ? t.questions : null} />
-      ) : connection ? (
-        <Preparer topics={[{ id, title: t.title }]} />
       ) : (
-        <ButtonLink href="/collega">Collega la tua AI per preparare il materiale</ButtonLink>
+        <>
+          {connection ? (
+            <Preparer topics={[{ id, title: t.title }]} />
+          ) : (
+            <ButtonLink href="/collega">Collega la tua AI per preparare il materiale</ButtonLink>
+          )}
+          <section className="mt-10 border-t-2 border-line pt-6">
+            <h2 className="heading mb-3">Carte</h2>
+            <TopicCards topicId={id} cards={cards} />
+          </section>
+        </>
       )}
     </Page>
   );

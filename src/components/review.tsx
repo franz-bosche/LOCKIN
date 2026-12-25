@@ -11,7 +11,17 @@ const GRADES = [
   { id: "easy", label: "Facile" },
 ] as const;
 
-export function Review({ cards }: { cards: { id: string; front: string; back: string; topic: string }[] }) {
+export function Review({
+  cards,
+  examId,
+  examName,
+  extra = false,
+}: {
+  cards: { id: string; front: string; back: string; topic: string; examName?: string }[];
+  examId?: string;
+  examName?: string;
+  extra?: boolean;
+}) {
   const [queue, setQueue] = useState(cards);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
@@ -22,15 +32,28 @@ export function Review({ cards }: { cards: { id: string; front: string; back: st
     return (
       <>
         <h1 className="title mb-4">Ripasso finito</h1>
-        <p className="mb-8 text-soft">Le carte sbagliate tornano presto, le altre tra qualche giorno.</p>
-        <ButtonLink href="/oggi">Torna a oggi</ButtonLink>
+        <p className="mb-8 text-soft">
+          {extra && examName
+            ? `Hai ripassato tutte le carte pronte di ${examName}. Le scadenze si sono aggiornate da sole.`
+            : "Le carte sbagliate tornano presto, le altre tra qualche giorno."}
+        </p>
+        <div className="flex flex-wrap gap-3">
+          {examId && examName && (
+            <ButtonLink href={`/esami/${examId}`} kind="secondary">
+              Torna a {examName}
+            </ButtonLink>
+          )}
+          <ButtonLink href="/oggi">Torna a oggi</ButtonLink>
+        </div>
       </>
     );
 
   return (
     <>
       <h1 className="heading">{queue.length === 1 ? "L'ultima" : `${queue.length} carte`}</h1>
-      <p className="mb-10 text-soft">{card.topic}</p>
+      <p className="mb-10 text-soft">
+        {!examId && card.examName ? `${card.examName} · ${card.topic}` : card.topic}
+      </p>
       <div aria-live="polite">
         <p className="text-3xl leading-tight font-extrabold [font-stretch:80%]">
           <Line text={card.front} />

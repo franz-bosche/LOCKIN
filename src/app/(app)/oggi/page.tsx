@@ -49,7 +49,7 @@ export default async function Today() {
   const [exams, tasks, cards, [connection], [skip], [paused], started, gym, allHobbies] = await Promise.all([
     upcomingExams(user.id, today),
     tasksForToday(user.id, today),
-    dueCardCount(user.id),
+    dueCardCount(user.id, today),
     db.select({ provider: aiConnection.provider }).from(aiConnection).where(eq(aiConnection.userId, user.id)),
     db
       .select()

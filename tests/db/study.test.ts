@@ -127,10 +127,10 @@ describe("verifica", () => {
     const { m, examId } = await student();
     await splitAndPlan(m, examId);
     const { id, taskId } = await toQuestions(m);
-    expect(await dueCardCount(m.userId)).toBe(0);
+    expect(await dueCardCount(m.userId, m.today)).toBe(0);
     await verifySession(m, id, ["giusto", "giusto", "boh"], PHOTO);
     expect((await status(taskId)).status).toBe("fatto");
-    expect(await dueCardCount(m.userId)).toBe(8);
+    expect(await dueCardCount(m.userId, m.today)).toBe(8);
   });
 
   it("con una sola giusta si rifà, con meno timer e domande nuove", async () => {
