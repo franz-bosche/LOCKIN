@@ -9,6 +9,7 @@ Il lavoro lo fa l'AI che ogni utente collega: OpenRouter con un clic, oppure una
 - **Piano:** l'AI divide i materiali in argomenti, il codice (`src/lib/planner.ts`) li distribuisce sui giorni.
 - **Verifica:** timer minimo, foto degli appunti e 3 domande. Servono 2 risposte giuste, e decide il codice.
 - **Salti:** a fine giornata ciò che manca torna il giorno dopo e la serie riparte da zero (`src/lib/streak.ts`). Se si blocca l'AI, non conta come salto.
+- **Libretto:** dopo la data dell'esame si segna voto e CFU, oppure si sposta al prossimo appello tenendo il lavoro fatto (`src/lib/libretto.ts`).
 - **Promemoria:** ogni 15 minuti `/api/tick` chiude i giorni e manda push ed email, con testi già scritti (`src/lib/notify/reminders.ts`).
 - **Privacy:** i PDF si leggono nel browser, le foto non vengono salvate, le chiavi AI sono cifrate.
 

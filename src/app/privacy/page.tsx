@@ -13,7 +13,7 @@ export default function Privacy() {
         <h2>Cosa salviamo</h2>
         <ul>
           <li>Nome, email e orari di studio</li>
-          <li>Esami, testo estratto dai materiali, piano e materiale preparato dall&apos;AI</li>
+          <li>Esami, voti e CFU, testo estratto dai materiali, piano e materiale preparato dall&apos;AI</li>
           <li>Tempi delle sessioni, risposte alle verifiche, simulazioni (risposte e voti) e giorni saltati</li>
           <li>Se usi la palestra: giorni, orario, scheda, durata degli allenamenti e pesi che segni</li>
           <li>Se segui un hobby: traguardo, tappe e tempo dedicato</li>

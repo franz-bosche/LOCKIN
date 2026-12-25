@@ -5,6 +5,7 @@ import { ActionButton } from "@/components/action-button";
 import { GymCard } from "@/components/gym-card";
 import { WeekNote } from "@/components/week-note";
 import { HobbyCards } from "@/components/hobby-cards";
+import { OutcomeNote } from "@/components/outcome-note";
 import { Overview } from "@/components/overview";
 import { Preparer } from "@/components/preparer";
 import { SkipAnswer } from "@/components/skip-answer";
@@ -85,6 +86,7 @@ export default async function Today() {
           </Link>
         )}
         {paused && <Paused to={paused.to} />}
+        <OutcomeNote userId={user.id} today={today} />
         {gym ? (
           <GymCard gym={gym} today={today} paused={Boolean(paused)} main />
         ) : hobbies.length ? null : (
@@ -123,6 +125,7 @@ export default async function Today() {
         <Link href="/progressi" className="mt-4 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
           Progressi
         </Link>
+        <OutcomeNote userId={user.id} today={today} />
       </Page>
     );
 
@@ -160,6 +163,8 @@ export default async function Today() {
       </p>
 
       {paused && <Paused to={paused.to} />}
+
+      <OutcomeNote userId={user.id} today={today} />
 
       {!connection && (
         <section className="mt-8 border-l-4 border-alarm pl-4">

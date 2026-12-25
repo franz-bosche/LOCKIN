@@ -21,7 +21,9 @@ const CELL: Record<CalendarState, { mark: string; label: string; style: string }
 
 export default async function ProgressPage() {
   const { user, profile, today } = await requireMember();
-  const { calendar, weekly, exams } = await progressFor(user.id, today, profile.timeZone);
+  const { calendar, weekly, exams: all } = await progressFor(user.id, today, profile.timeZone);
+  // Gli esami scritti a mano nel libretto non hanno argomenti da misurare.
+  const exams = all.filter((e) => e.totalTopics > 0 || e.date >= today);
 
   const leadingBlanks = calendar.length ? weekday(calendar[0]!.day) : 0;
   const maxWeekMinutes = Math.max(60, ...weekly.map((w) => w.minutes));

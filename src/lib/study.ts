@@ -665,6 +665,9 @@ export async function examSummaries(userId: string) {
       id: exam.id,
       name: exam.name,
       date: exam.date,
+      outcome: exam.outcome,
+      grade: exam.grade,
+      laude: exam.laude,
       total: sql<number>`count(*) filter (where ${task.id} is not null and not (${task.status} = 'perso' and ${task.day} < ${exam.date}))::int`,
       done: sql<number>`count(*) filter (where ${task.status} = 'fatto')::int`,
     })

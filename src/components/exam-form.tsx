@@ -30,7 +30,7 @@ export function ExamForm({ min }: { min: string }) {
   );
 }
 
-export function MoveExam({ examId, date: initial, min }: { examId: string; date: string; min: string }) {
+export function MoveExam({ examId, date: initial, min, label = "Data dell'esame", action = "Sposta l'esame" }: { examId: string; date: string; min: string; label?: string; action?: string }) {
   const [date, setDate] = useState(initial);
   const [message, setMessage] = useState<{ error?: string; ok?: boolean }>({});
   const [pending, start] = useTransition();
@@ -45,13 +45,13 @@ export function MoveExam({ examId, date: initial, min }: { examId: string; date:
         });
       }}
     >
-      <Field label="Data dell'esame">
+      <Field label={label}>
         <input className="field" type="date" required min={min} value={date} onChange={(e) => setDate(e.target.value)} />
       </Field>
       <Notice>{message.error}</Notice>
       {message.ok && <Notice tone="done">Data spostata e piano ricalcolato.</Notice>}
       <Button type="submit" kind="secondary" disabled={date === initial} busy={pending && "Ricalcolo"}>
-        Sposta l&apos;esame
+        {action}
       </Button>
     </form>
   );
